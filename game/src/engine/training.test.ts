@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { DRILL_COMPLETE, TRAINING_STEPS } from '../content/kiro-fallback';
 import { MOVE_BY_ID } from '../rules/moves';
 import type { PlayerAction } from '../rules/vocabulary';
+import { CONFIG } from './config';
 import { COMMITTED_LIBRARY, Engine } from './engine';
 import { eventsOfKind } from './log';
 import { buildReport } from './report';
@@ -102,8 +103,56 @@ describe('the training shift (SYS-24, D-236)', { timeout: WHOLE_RUN_TIMEOUT_MS }
     expect(done.map((x) => [x.step, x.by])).toEqual(TRAINING_STEPS.map((s) => [s.id, 'action']));
     expect(e.world.incident.by).toBeDefined(); // the first alert (or the flag) declared it
     expect(eventsOfKind(e.world, 'drill-complete')).toHaveLength(1);
-    expect(real).toBeLessThan(6 * 60 * REAL_S);
+    expect(real).toBeLessThan(90 * REAL_S); // D-280: well under two minutes for a player who acts at once
     expect(e.training()).toMatchObject({ complete: true, state: 'done', index: TRAINING_STEPS.length - 1 });
+  });
+
+  it('D-280: no waiting for a prompt player: the first move within 3 s, each step within 1.5 s of the action, each alert within 3 s of its move', () => {
+    const e = new Engine({ scenario: 'training' });
+    play(e, diligent(e));
+    const t = (x: { t: number }) => x.t / CONFIG.easy.gameMsPerRealMs; // game ms → real ms
+    expect(t(eventsOfKind(e.world, 'move-started')[0]!)).toBeLessThanOrEqual(3 * REAL_S + FRAME);
+    const done = eventsOfKind(e.world, 'training-step-done');
+    const started = eventsOfKind(e.world, 'training-step');
+    for (let i = 0; i + 1 < done.length; i++) expect(t(started[i + 1]!) - t(done[i]!), done[i]!.step).toBeLessThanOrEqual(1.5 * REAL_S + FRAME + 3 * REAL_S * Number(TRAINING_SCRIPT[i + 1]!.startsOn === 'alert'));
+    for (const m of eventsOfKind(e.world, 'move-started')) {
+      const alert = eventsOfKind(e.world, 'alert-opened').find((a) => a.about === m.move && a.t >= m.t);
+      expect(alert, `${m.move} at ${m.t}`).toBeDefined();
+      expect(t(alert!) - t(m), m.move).toBeLessThanOrEqual(3 * REAL_S);
+    }
+  });
+
+  it("D-280: the drill's own alerts are the drill's; the real game keeps its threshold alerts", () => {
+    const DRILL_WORDS = /page after page|in quick succession|database words in them/;
+    const drill = new Engine({ scenario: 'training' });
+    play(drill);
+    expect(drill.world.alerts.some((a) => DRILL_WORDS.test(a.symptom))).toBe(true);
+    for (const difficulty of ['easy', 'medium', 'hard'] as const) {
+      const e = new Engine({ seed: 1, difficulty });
+      e.beginShift();
+      for (let real = 0; real < 3 * 60 * REAL_S && !e.world.ending; real += 1000) e.advance(1000);
+      expect(e.world.alerts.length, difficulty).toBeGreaterThan(0);
+      for (const a of e.world.alerts) expect(a.symptom).not.toMatch(DRILL_WORDS);
+    }
+  });
+
+  it('KI-270, D-280: the patch step waits for a deploy still going, even one pressed late', () => {
+    const e = new Engine({ scenario: 'training' });
+    const act = diligent(e);
+    let patchAt: number | undefined;
+    e.beginShift();
+    for (let real = 0; e.training()?.complete !== true && real < 10 * 60 * REAL_S; real += FRAME) {
+      e.advance(FRAME);
+      const v = e.training()!;
+      if (v.state !== 'teach') continue;
+      if (v.step.id === 'patch') {
+        patchAt ??= real;
+        if (real - patchAt === 70 * REAL_S) act('patch'); // 70 s in: the deploy (40 s) runs past the 90 s timeout
+      } else if (Math.round(real / FRAME) % 10 === 0) act(v.step.id);
+    }
+    const patch = eventsOfKind(e.world, 'training-step-done').find((x) => x.step === 'patch')!;
+    expect(patch.by).toBe('action');
+    expect(TRAINING_SCRIPT.find((s) => s.teach.id === 'patch')!.timeoutRealMs).toBeGreaterThanOrEqual(90 * REAL_S);
   });
 
   it('the drill has no decision timer (SYS-25, D-261): a trainee who waits on every step misses nothing and the countdown never shows', () => {

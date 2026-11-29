@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { MOVES } from '../rules/moves';
 import { MINION_IDS, TAP_IDS, type Difficulty } from '../rules/vocabulary';
 import {
-  ALERT_HINTS, DRAFTS, DRILL_COMPLETE, HINT_POLICY, MOVE_HINTS, OFFLINE_ANSWER, OPENING_TUTORIAL, TRAINING_STEPS, debriefTemplate, hintsFor,
+  ALERT_HINTS, DRAFTS, DRILL_COMPLETE, HINT_POLICY, MOVE_HINTS, OFFLINE_ANSWER, TRAINING_STEPS, debriefTemplate, hintsFor,
   type DebriefInput, type TutorialPanel,
 } from './kiro-fallback';
 
@@ -161,12 +161,9 @@ describe("Kiro's tutorial texts (CON-03 extended, D-238)", () => {
   };
   /** The shell's commands plus DEF-21's `flag` (SYS-22's stream adds it to the steering list; until then it is named here). */
   const TUTORIAL_COMMANDS = new Set([...COMMANDS, 'flag']);
-  const READ_ONLY = new Set(['ls', 'cat', 'head', 'tail', 'grep', 'awk', 'sort', 'uniq', 'wc', 'cut', 'file', 'sha256sum', 'whois', 'help', 'man']);
   const commandsIn = (text: string) => [...text.matchAll(/`([^`]+)`/g)].map((m) => m[1]!);
 
   const texts: Array<[string, string]> = [
-    ...LEVELS.flatMap((level) =>
-      OPENING_TUTORIAL[level].flatMap((s) => s.lines.map((l, i): [string, string] => [`opening ${level} ${s.id} ${i + 1}`, l]))),
     ...TRAINING_STEPS.flatMap((s) => [
       ...s.lines.map((l, i): [string, string] => [`training ${s.id} ${i + 1}`, l]),
       [`training ${s.id} done`, s.done] as [string, string],
@@ -186,23 +183,9 @@ describe("Kiro's tutorial texts (CON-03 extended, D-238)", () => {
     }
   });
 
-  it('the opening: Easy walks log, alerts, meters, terminal, dock; Medium three lines; Hard the one line', () => {
-    expect(OPENING_TUTORIAL.easy.map((s) => s.panels[0])).toEqual(['logs', 'alerts', 'meters', 'terminal', 'dock']);
-    expect(OPENING_TUTORIAL.medium.flatMap((s) => s.lines)).toHaveLength(3);
-    expect(OPENING_TUTORIAL.hard.flatMap((s) => s.lines)).toEqual(['Change freeze is on until an incident is declared. Each alert gives you a few seconds to act. Look around.']); // D-261
-    for (const s of OPENING_TUTORIAL.medium) for (const l of s.lines) expect(l.length).toBeLessThanOrEqual(160);
-  });
-
-  it("the opening's terminal step offers exactly one safe, read-only command", () => {
-    const cmds = OPENING_TUTORIAL.easy.find((s) => s.id === 'terminal')!.lines.flatMap(commandsIn);
-    expect(cmds).toHaveLength(1);
-    for (const seg of segments(cmds[0]!)) expect(READ_ONLY.has(seg.split(/\s+/)[0]!), seg).toBe(true);
-  });
-
   it('every step names each panel it points at, so the highlight and the words agree', () => {
-    const steps = [...LEVELS.flatMap((l) => OPENING_TUTORIAL[l]), ...TRAINING_STEPS];
-    for (const s of steps) {
-      const text = [...s.lines, ...('done' in s ? [s.done] : [])].join(' ');
+    for (const s of TRAINING_STEPS) {
+      const text = [...s.lines, s.done].join(' ');
       for (const p of s.panels) expect(text, `${s.id} names ${p}`).toMatch(PANEL_WORD[p]);
     }
   });
