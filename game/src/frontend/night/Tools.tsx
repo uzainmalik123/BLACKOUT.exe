@@ -2,12 +2,26 @@
 // address flags (DEF-21), the uploads list (Easy and Medium), the cheat sheet, and the freeze's lock note. Everything
 // is read from the engine; every button is one `engine.act`, the same action the terminal's command would send.
 
-import { createContext, useContext, useState } from 'react';
+import { createContext, useContext, useState, type ReactNode } from 'react';
 import type { PlayerAction } from '../../rules/vocabulary';
 import { COMMAND_NAMES, COMMANDS } from '../../shell/registry';
+import type { Difficulty } from '../../rules/vocabulary';
 import { DIAL } from '../shared/dial';
+import { gateHover } from './firstAlert';
+import { talkerBars } from './logview';
 import type { Run } from './run';
 import { clockAt, gateSentence } from './words';
+
+/** A gate's name with its plain line on hover (D-291); just the name on Insanity. */
+export function GateName({ gate, level, children }: { gate: string; level: Difficulty; children?: ReactNode }) {
+  const line = gateHover(gate, level);
+  if (!line) return <>{children ?? gate}</>;
+  return (
+    <span className="ns-gatename" title={line}>
+      {children ?? gate}
+    </span>
+  );
+}
 
 /** The change freeze's reason while it holds (SYS-22), else null: change controls read it and show locked. */
 export const Freeze = createContext<string | null>(null);
@@ -39,15 +53,23 @@ export function AlertsTool({ run, easy }: { run: Run; tick: number; easy: boolea
         {open.map((a) => (
           <li key={a.id} className="is-open">
             <time>{clockAt(w, a.openedAt)}</time>
-            <code>{a.route}</code>
+            <GateName gate={a.gate} level={run.difficulty}>
+              <code>{a.route}</code>
+            </GateName>
             <span>{a.symptom}</span>
-            {easy && <em>{gateSentence(a.gate)}</em>}
+            {easy && (
+              <GateName gate={a.gate} level={run.difficulty}>
+                <em>{gateSentence(a.gate)}</em>
+              </GateName>
+            )}
           </li>
         ))}
         {closed.map((a) => (
           <li key={a.id} className="is-closed">
             <time>{clockAt(w, a.openedAt)}</time>
-            <code>{a.route}</code>
+            <GateName gate={a.gate} level={run.difficulty}>
+              <code>{a.route}</code>
+            </GateName>
             <span>{a.symptom}</span>
             <small>closed {clockAt(w, a.closedAt!)}</small>
           </li>
@@ -93,6 +115,29 @@ export function TrafficTool({ run, act }: { run: Run; tick: number; act: Act }) 
   const peak = Math.max(1, ...rate.map((r) => r.requests));
   return (
     <div className="ns-cbody ns-traffic is-window">
+      {DIAL[run.difficulty].talkerBars ? (
+        // D-294: one picture; an address towering over the shoppers reads at a glance
+        <figure className="ns-rate" aria-label="Top talkers in the last minute">
+          <figcaption>Top talkers · last minute · requests (errors in red)</figcaption>
+          <ul className="ns-bars">
+            {talkerBars(talkers).map((t) => (
+              <li key={t.ip}>
+                <span>{t.ip}</span>
+                <span className="ns-bar" aria-hidden>
+                  <i style={{ width: `${Math.max(1, t.share * 100)}%` }}>
+                    <b style={{ width: `${t.errShare * 100}%` }} />
+                  </i>
+                </span>
+                <small>
+                  {t.requests.toLocaleString('en-US')} req{t.errors ? ` · ${t.errors.toLocaleString('en-US')} err` : ''}
+                </small>
+                {rows && <RowActions run={run} ip={t.ip} act={act} />}
+              </li>
+            ))}
+            {talkers.length === 0 && <li className="ns-quiet">no traffic</li>}
+          </ul>
+        </figure>
+      ) : (
       <table className="ns-talkers">
         <caption>Top talkers · last minute</caption>
         <thead>
@@ -125,6 +170,7 @@ export function TrafficTool({ run, act }: { run: Run; tick: number; act: Act }) 
           )}
         </tbody>
       </table>
+      )}
       <figure className="ns-rate" aria-label="Requests and errors per minute">
         <figcaption>Requests per minute · 4xx · 5xx</figcaption>
         <svg viewBox={`0 0 ${Math.max(1, rate.length) * 12} 60`} preserveAspectRatio="none">
