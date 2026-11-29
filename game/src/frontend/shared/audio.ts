@@ -1,14 +1,20 @@
-// Every sound the game makes goes through here (D-220), so none can outlive the page or play twice: Kiro's voice
-// (speech synthesis, the only sound since D-221) registers itself, as any future sound must; `stopAllAudio` silences all of
+// Every sound the game makes goes through here (D-220), so none can outlive the page or play twice: the voices, the
+// night's soundscape and the music (D-301) register themselves, as any future sound must; `stopAllAudio` silences all of
 // them and cancels any speech still queued in the browser (speech lives in the browser, not the page, and some
 // browsers keep talking after a tab is closed or reloaded); `installAudioLifecycle` calls it when the page is hidden
-// for good or unloads; and the master mute silences everything at once and keeps new sounds silent.
+// for good or unloads (the music too; leaving a screen spares it); `onUserGesture` lets a suspended context resume on
+// the player's next key or click (D-300); and the master mute silences everything at once and keeps new sounds silent.
 
 export interface Sound {
   /** Stop for good: cut off speech, close audio graphs. */
   stop(): void;
   /** Follow the master mute. */
   setMuted(muted: boolean): void;
+  /**
+   * 'screen' (the default): it belongs to the screen that made it, and leaving that screen stops it. 'app': it outlives
+   * screen changes (the music, which crossfades from screen to screen, D-301); only the page going away stops it.
+   */
+  scope?: 'screen' | 'app';
 }
 
 /** The part of `speechSynthesis` this needs. */
@@ -36,9 +42,13 @@ export function registerSound(s: Sound): () => void {
 /** How many sounds are registered (for tests and checks). */
 export const activeSounds = (): number => sounds.size;
 
-/** Silence everything now: every registered sound stops, and any speech the browser has queued is cancelled. */
-export function stopAllAudio(speech: SpeechLike | null = browserSpeech()): void {
+/**
+ * Silence the screen's sound now: every registered sound of the screen stops, and any speech the browser has queued is
+ * cancelled. `everything` also stops the app's sounds (the music): the page is going away.
+ */
+export function stopAllAudio(speech: SpeechLike | null = browserSpeech(), everything = false): void {
   for (const s of [...sounds]) {
+    if (s.scope === 'app' && !everything) continue;
     try {
       s.stop();
     } catch {
@@ -78,8 +88,8 @@ export function onMasterMute(fn: (muted: boolean) => void): () => void {
 }
 
 interface Target {
-  addEventListener(type: string, fn: () => void): void;
-  removeEventListener(type: string, fn: () => void): void;
+  addEventListener(type: string, fn: () => void, capture?: boolean): void;
+  removeEventListener(type: string, fn: () => void, capture?: boolean): void;
 }
 
 const installed = new WeakMap<object, () => void>();
@@ -92,7 +102,7 @@ export function installAudioLifecycle(target: Target | null = typeof window !== 
   if (!target) return () => undefined;
   const existing = installed.get(target);
   if (existing) return existing;
-  const stop = () => stopAllAudio(speech === undefined ? browserSpeech() : speech);
+  const stop = () => stopAllAudio(speech === undefined ? browserSpeech() : speech, true);
   target.addEventListener('pagehide', stop);
   target.addEventListener('beforeunload', stop);
   const uninstall = () => {
@@ -102,6 +112,28 @@ export function installAudioLifecycle(target: Target | null = typeof window !== 
   };
   installed.set(target, uninstall);
   return uninstall;
+}
+
+const GESTURES = ['pointerdown', 'keydown', 'touchstart'] as const;
+
+/**
+ * Call `fn` on each of the player's key presses, clicks and touches (D-300): an audio context the browser left suspended
+ * (Safari does when it was made outside a gesture) can be resumed there, and a refused `play()` retried. Capture phase,
+ * so a handler that stops the event (the terminal's input does) does not hide it. Returns the way to stop listening.
+ */
+export function onUserGesture(fn: () => void, target: Target | null = typeof window !== 'undefined' ? window : null): () => void {
+  if (!target) return () => undefined;
+  const on = () => {
+    try {
+      fn();
+    } catch {
+      // a gesture handler must never break the page's own
+    }
+  };
+  for (const g of GESTURES) target.addEventListener(g, on, true);
+  return () => {
+    for (const g of GESTURES) target.removeEventListener(g, on, true);
+  };
 }
 
 /** For tests: forget every sound and listener and unmute. */

@@ -6,12 +6,23 @@
 //            fast and heavy near the end, slowing to a stop at defeat
 //   effects  a cue per kind of event, the alarm, the rumble under Death's voice, the flatline
 // It registers with the shared audio (D-220), so the page closing, the scene ending and the master mute silence it.
+// D-300: it was far too quiet to hear (about −50 dBFS at the desk): the defaults and each bus's trim are raised, a
+// limiter guards the output, the heartbeat has a knock small speakers can play, and a context the browser left
+// suspended resumes on the player's next key or click. D-303: a sound for each thing the player does (`play`), and
+// the drill's calm mode (no heartbeat, drone, whispers, breathing, thunder or horror stings).
 
-import { registerSound } from '../shared/audio';
+import { onUserGesture, registerSound } from '../shared/audio';
 import type { Cue } from './judge';
+import { HORROR, type SfxId } from './sfx';
 
 export type Bus = 'rain' | 'heart' | 'effects';
-export const BUS_DEFAULTS: Record<Bus, number> = { rain: 0.35, heart: 0.75, effects: 0.6 };
+export const BUS_DEFAULTS: Record<Bus, number> = { rain: 0.55, heart: 0.8, effects: 0.8 };
+/** The night's whole-soundscape volume at the start (the director's; was 0.35, D-300). */
+export const DEFAULT_VOLUME = 0.8;
+/** Each bus's fixed make-up gain after its slider (D-300): the sources inside were made for a far louder output. */
+export const TRIM: Record<Bus, number> = { rain: 2.6, heart: 1.8, effects: 2.4 };
+/** The heartbeat's knock, the part laptop speakers can play (D-300). */
+export const KNOCK_HZ = 190;
 
 const now: { playing: Soundscape | null } = { playing: null };
 
@@ -30,6 +41,10 @@ export class Soundscape {
   private timers: Array<ReturnType<typeof setTimeout>> = [];
   private beatTimer: ReturnType<typeof setTimeout> | undefined;
   private unregister: (() => void) | null = null;
+  private offGesture: (() => void) | null = null;
+  private drone: GainNode | null = null;
+  private calm = false;
+  private lastPlayed = new Map<SfxId, number>();
 
   static supported(): boolean {
     return typeof window !== 'undefined' && typeof window.AudioContext === 'function';
@@ -49,16 +64,30 @@ export class Soundscape {
     try {
       const ctx = new AudioContext();
       this.ctx = ctx;
+      // a limiter before the speakers: the raised levels (D-300) must never clip when everything hits at once
+      const limiter = ctx.createDynamicsCompressor();
+      limiter.threshold.value = -6;
+      limiter.knee.value = 6;
+      limiter.ratio.value = 12;
+      limiter.attack.value = 0.003;
+      limiter.release.value = 0.25;
+      limiter.connect(ctx.destination);
       const master = ctx.createGain();
       master.gain.value = 0;
-      master.connect(ctx.destination);
+      master.connect(limiter);
       this.master = master;
       for (const b of ['rain', 'heart', 'effects'] as const) {
         const g = ctx.createGain();
-        g.gain.value = this.bus[b];
-        g.connect(master);
+        g.gain.value = this.busLevel(b);
+        const trim = ctx.createGain();
+        trim.gain.value = TRIM[b];
+        g.connect(trim).connect(master);
         this.buses[b] = g;
       }
+      // Safari leaves a context made outside a gesture suspended: the next key or click resumes it (D-300)
+      this.offGesture = onUserGesture(() => {
+        if (this.ctx?.state === 'suspended') void this.ctx.resume().catch(() => undefined);
+      });
       const len = ctx.sampleRate * 2;
       const buf = ctx.createBuffer(1, len, ctx.sampleRate);
       const d = buf.getChannelData(0);
@@ -93,7 +122,10 @@ export class Soundscape {
       // a low drone, breathing slowly
       const drone = ctx.createGain();
       drone.gain.value = 0.025;
-      drone.connect(this.buses.rain!);
+      const gate = ctx.createGain(); // the drill's calm closes it (D-303)
+      gate.gain.value = this.calm ? 0 : 1;
+      drone.connect(gate).connect(this.buses.rain!);
+      this.drone = gate;
       for (const f of [55, 55.6]) {
         const o = ctx.createOscillator();
         o.type = 'sine';
@@ -127,7 +159,20 @@ export class Soundscape {
   setBus(b: Bus, v: number): void {
     this.bus[b] = Math.max(0, Math.min(1, v));
     const g = this.buses[b];
-    if (this.ctx && g) g.gain.setTargetAtTime(this.bus[b], this.ctx.currentTime, 0.1);
+    if (this.ctx && g) g.gain.setTargetAtTime(this.busLevel(b), this.ctx.currentTime, 0.1);
+  }
+
+  /** The drill (D-275, D-303): calm sounds only. No heartbeat, drone, whispers, breathing, thunder or horror. */
+  setCalm(on: boolean): void {
+    this.calm = on;
+    const t = this.ctx?.currentTime ?? 0;
+    this.drone?.gain.setTargetAtTime(on ? 0 : 1, t, 0.5);
+    const heart = this.buses.heart;
+    if (this.ctx && heart) heart.gain.setTargetAtTime(this.busLevel('heart'), t, 0.3);
+  }
+
+  private busLevel(b: Bus): number {
+    return b === 'heart' && this.calm ? 0 : this.bus[b];
   }
 
   /** 0..1 how hard it rains (the storm thickens in the last stage). */
@@ -225,6 +270,7 @@ export class Soundscape {
 
   /** Death's whisper before he speaks: breath shaped like words, close. */
   deathWhisper(): void {
+    if (this.calm) return;
     for (let i = 0; i < 4; i++) this.burst(1600 + Math.random() * 1200, 5, 0.04, 0.12, 0.3, i * 0.22);
   }
 
@@ -236,11 +282,13 @@ export class Soundscape {
 
   /** Thunder after the lightning: far off, through the glass. */
   thunder(strength = 1): void {
+    if (this.calm) return;
     this.boom(30, 0.18 * strength, 3.5, 0.3, 'rain');
   }
 
   /** Slow breathing in the dark. */
   breathe(n = 2): void {
+    if (this.calm) return;
     for (let i = 0; i < n; i++) {
       this.burst(520, 0.9, 0.06, 1.1, 0.5, i * 3.2);
       this.burst(380, 0.9, 0.05, 0.3, 1.5, i * 3.2 + 1.7);
@@ -260,6 +308,121 @@ export class Soundscape {
     this.tone([988, 988], 0.05, seconds, 'sine', 0.05);
   }
 
+  /**
+   * A sound for something the player did or something that answered (D-303), on the effects bus. The same sound twice
+   * within a few tens of milliseconds plays once (a typed command that fails buzzes from the terminal and the engine).
+   * In the drill's calm the horror ones are left out.
+   */
+  play(k: SfxId): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    if (this.calm && HORROR.has(k)) return;
+    const last = this.lastPlayed.get(k) ?? -1;
+    if (last >= 0 && ctx.currentTime - last < (k === 'key' ? 0.03 : 0.12)) return;
+    this.lastPlayed.set(k, ctx.currentTime);
+    const r = Math.random();
+    switch (k) {
+      case 'dock': // a small, dry click
+        this.burst(3800, 2, 0.09, 0.001, 0.03);
+        this.tone([1700, 1500], 0.04, 0.035, 'sine', 0.002);
+        break;
+      case 'open': // a soft rise
+        this.burst(600, 1.2, 0.06, 0.07, 0.12, 0, 2400);
+        this.tone([620, 930], 0.035, 0.13, 'sine', 0.01);
+        break;
+      case 'close': // and its fall
+        this.burst(2400, 1.2, 0.05, 0.03, 0.12, 0, 600);
+        this.tone([930, 560], 0.03, 0.11, 'sine', 0.005);
+        break;
+      case 'key': // a quiet key, never quite the same twice
+        this.burst(2800 + r * 1800, 3, 0.05, 0.001, 0.022);
+        this.tone([210 + r * 40, 150], 0.02, 0.02, 'triangle', 0.001);
+        break;
+      case 'enter': // a heavier clack and a thunk
+        this.burst(1900, 2, 0.12, 0.001, 0.05);
+        this.tone([150, 85], 0.14, 0.09, 'sine', 0.002);
+        break;
+      case 'error': // a low two-voice buzz
+        this.tone([110, 108], 0.06, 0.28, 'square', 0.005);
+        this.tone([117, 115], 0.05, 0.28, 'sawtooth', 0.005);
+        break;
+      case 'alert': // the monitoring chime: two bell tones, high then lower
+        for (const [f, at] of [
+          [1318.5, 0],
+          [1046.5, 0.26],
+        ] as const) {
+          this.tone([f, f], 0.11, 0.7, 'sine', 0.004, at);
+          this.tone([f * 2, f * 2], 0.025, 0.3, 'sine', 0.004, at);
+        }
+        break;
+      case 'flag': // a rubber stamp: thud and paper
+        this.tone([190, 70], 0.32, 0.12, 'sine', 0.002);
+        this.burst(1300, 0.8, 0.22, 0.002, 0.06);
+        break;
+      case 'flag-confirmed': // the stamp again, deeper and heavier, twice
+        this.tone([130, 45], 0.45, 0.26, 'sine', 0.002);
+        this.burst(750, 0.8, 0.28, 0.002, 0.1);
+        this.tone([110, 40], 0.3, 0.2, 'sine', 0.002, 0.11);
+        this.burst(650, 0.8, 0.18, 0.002, 0.08, 0.11);
+        break;
+      case 'block': // a heavy bolt shot home: the latch, the thud, the ring of iron
+        this.burst(2600, 4, 0.22, 0.001, 0.06);
+        this.tone([95, 48], 0.45, 0.3, 'sine', 0.003, 0.02);
+        for (const f of [523, 1187, 1832]) this.tone([f, f * 0.99], 0.035, 0.55, 'triangle', 0.002, 0.02);
+        this.burst(1400, 3, 0.14, 0.001, 0.05, 0.13);
+        break;
+      case 'waf': // a hum swelling on as the rule takes
+        this.tone([120, 120], 0.07, 1.1, 'sawtooth', 0.25);
+        this.tone([60, 60], 0.12, 1.1, 'sine', 0.25);
+        this.tone([240, 240], 0.04, 1.0, 'sine', 0.3);
+        break;
+      case 'evaded': // cracking glass: the crack, then the shards
+        this.burst(5200, 1, 0.35, 0.001, 0.05);
+        this.tone([3400, 2900], 0.04, 0.5, 'sine', 0.002);
+        for (let i = 0; i < 7; i++) this.burst(4200 + Math.random() * 5000, 8, 0.1, 0.001, 0.08 + Math.random() * 0.25, 0.03 + i * 0.035);
+        break;
+      case 'switch-off': // a switch's clunk, then the power running down
+        this.burst(900, 1.5, 0.3, 0.001, 0.05);
+        this.tone([160, 80], 0.32, 0.1, 'sine', 0.002);
+        this.tone([440, 38], 0.06, 1.3, 'sawtooth', 0.02, 0.1);
+        this.tone([880, 70], 0.04, 1.2, 'sine', 0.02, 0.1);
+        break;
+      case 'tick': // a patch deploying: a soft tick each second
+        this.tone([2300, 2300], 0.03, 0.025, 'square', 0.001);
+        break;
+      case 'bell': // the patch is in: a small bell
+        this.tone([880, 880], 0.14, 2.2, 'sine', 0.003);
+        this.tone([1760, 1760], 0.04, 1.5, 'sine', 0.003);
+        this.tone([2429, 2429], 0.035, 1.0, 'sine', 0.003);
+        this.tone([4752, 4752], 0.015, 0.5, 'sine', 0.003);
+        break;
+      case 'shutter': // a camera shutter: open, close, the wind-on
+        this.burst(3600, 1.5, 0.28, 0.001, 0.03);
+        this.burst(2300, 1.5, 0.22, 0.001, 0.04, 0.07);
+        this.burst(5200, 2, 0.06, 0.02, 0.12, 0.12, 3200);
+        break;
+      case 'souls': // records torn out: a falling wail and a breath
+        this.tone([880, 330], 0.06, 1.8, 'sine', 0.3);
+        this.tone([886, 326], 0.045, 1.8, 'triangle', 0.3);
+        this.burst(1500, 3, 0.05, 0.4, 1.2, 0, 600);
+        break;
+      case 'kiro': // her reply: a soft blip
+        this.tone([1320, 1760], 0.05, 0.1, 'sine', 0.005);
+        this.tone([1760, 1760], 0.035, 0.14, 'sine', 0.005, 0.07);
+        break;
+      case 'handover': // a clean handover: a resolved chord
+        [261.6, 329.6, 392, 523.3].forEach((f, i) => {
+          this.tone([f, f], 0.06, 2.8, 'sine', 0.2, i * 0.04);
+          this.tone([f, f], 0.025, 2.4, 'triangle', 0.25, i * 0.04);
+        });
+        break;
+      case 'boom': // the Insanity warning: a low boom (D-304)
+        this.boom(36, 0.6, 2.4, 0.02);
+        this.tone([150, 55], 0.25, 0.35, 'triangle', 0.003);
+        break;
+    }
+  }
+
   stop(): void {
     for (const t of this.timers) clearTimeout(t);
     this.timers = [];
@@ -271,6 +434,9 @@ export class Soundscape {
     if (now.playing === this) now.playing = null;
     this.unregister?.();
     this.unregister = null;
+    this.offGesture?.();
+    this.offGesture = null;
+    this.drone = null;
     if (ctx) void ctx.close();
   }
 
@@ -346,6 +512,7 @@ export class Soundscape {
   }
 
   private whisper(): void {
+    if (this.calm) return;
     for (let i = 0; i < 3; i++) this.burst(1800 + Math.random() * 1400, 6, 0.025, 0.15, 0.35, i * 0.32 + Math.random() * 0.1, undefined, 'rain');
   }
 
@@ -410,6 +577,18 @@ export class Soundscape {
     o.connect(g).connect(lp).connect(out);
     o.start(t);
     o.stop(t + 0.3);
+    // the knock (D-300): a short, damped tone small speakers can play, as a heart sounds through a stethoscope
+    const k = ctx.createOscillator();
+    k.type = 'triangle';
+    k.frequency.setValueAtTime(KNOCK_HZ, t);
+    k.frequency.exponentialRampToValueAtTime(KNOCK_HZ * 0.6, t + 0.08);
+    const kg = ctx.createGain();
+    kg.gain.setValueAtTime(0.0001, t);
+    kg.gain.exponentialRampToValueAtTime(peak * 0.45, t + 0.006);
+    kg.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);
+    k.connect(kg).connect(out);
+    k.start(t);
+    k.stop(t + 0.15);
   }
 
   /**

@@ -20,6 +20,8 @@ import { ReportWall } from './Report';
 import { headlineOf } from './reportView';
 import type { Run } from './run';
 import { BUS_DEFAULTS } from './sound';
+import { MUSIC_DEFAULT, music } from '../shared/music';
+import { installUiSounds, kiroReplied, windowSound } from './uiSounds';
 import { markSeen, seen } from '../shared/seen';
 import { NO_WINDOWS, closeTool, openTool, startingTools, topTool, type Wins } from './windows';
 import './night.css';
@@ -62,7 +64,7 @@ export function NightShift({ difficulty, skipPrologue = false, onMenu, onAgain, 
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [kiroLines, setKiroLines] = useState<KiroLine[]>([]);
   const [files, setFiles] = useState(false);
-  const [volumes, setVolumes] = useState<Volumes>({ ...BUS_DEFAULTS, voices: 0.8 });
+  const [volumes, setVolumes] = useState<Volumes>({ ...BUS_DEFAULTS, voices: 0.8, music: MUSIC_DEFAULT });
   const [muted, setMuted] = useState(isMasterMuted);
   const [paused, setPaused] = useState(false);
   // UI-12 (D-273): at the desk, before the run is made, the choice of the drill or the shift
@@ -166,7 +168,21 @@ export function NightShift({ difficulty, skipPrologue = false, onMenu, onAgain, 
     n.setBus('heart', volumes.heart);
     n.setBus('effects', volumes.effects);
     n.setVoices(volumes.voices);
+    music.setVolume(volumes.music);
   }, [volumes]);
+  // the screen's own sounds (D-303): the dock, the terminal's keys, a window opening or closing, Kiro's reply
+  useEffect(() => installUiSounds((k) => night.current?.uiSound(k)), []);
+  const openWins = useRef(0);
+  useEffect(() => {
+    const k = windowSound(openWins.current, wins.open.length);
+    openWins.current = wins.open.length;
+    if (k) night.current?.uiSound(k);
+  }, [wins.open.length]);
+  const heardKiro = useRef(0);
+  useEffect(() => {
+    if (kiroReplied(kiroLines, heardKiro.current)) night.current?.uiSound('kiro');
+    heardKiro.current = kiroLines[kiroLines.length - 1]?.id ?? heardKiro.current;
+  }, [kiroLines]);
   useEffect(() => night.current?.setMenu(menu), [menu]);
   // Escape steps back: out of the files, the window on top, else the menu
   useEffect(() => {
@@ -226,6 +242,7 @@ export function NightShift({ difficulty, skipPrologue = false, onMenu, onAgain, 
           taunt={sub?.who === 'Death' ? sub.text : null}
           alarm={phase === 'alarm'}
           sfx={(k) => night.current?.sfx(k)}
+          ui={(k) => night.current?.uiSound(k)}
           onResult={onResult}
           toasts={toasts}
           wins={drillDone ? NO_WINDOWS : wins} // the drill complete card stands alone (D-273)

@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from 're
 import type { Difficulty } from '../../rules/vocabulary';
 import { needsDesktop } from '../screen1-title/curtain';
 import { SAME_AT_EVERY_LEVEL, dialLines } from '../shared/dial';
+import { music } from '../shared/music';
 import {
   DIFFICULTIES,
   DIFFICULTY_LABEL,
@@ -103,6 +104,8 @@ export function MenuScreen({ title, initialDifficulty = 'medium', onStart, onBac
   const apply = useCallback((r: MenuStep | null) => {
     if (!r || live.current.leaving) return;
     const scene = sceneRef.current;
+    // the Insanity warning opening (D-296): a low boom, once per opening (D-304)
+    if (r.state.warning && !live.current.menu.warning) music.boom();
     live.current.menu = r.state;
     setMenu(r.state);
     // she moves on her own: changing the selection or the difficulty never reaches her (only Start Game does)
