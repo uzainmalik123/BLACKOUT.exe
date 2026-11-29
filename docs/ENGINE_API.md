@@ -89,8 +89,9 @@ const view = engine.training();   // undefined in the real game
 | Struggle | `struggle.suggestions`, `struggle.lastSuggestionAt` | SYS-13 (D-113, D-114): how many suggestions the rules have unlocked so far (Medium and Hard only; always 0 on Easy, where Kiro helps anyway). The terminal shows that one is available (on Hard too); the Kiro panel's `hint()` answers only while the count is above the hints it has given, aimed at the gap the `suggestion` event names (§2.2) |
 | Comms | `comms`, `tickets` | Escalated / notified times. `tickets`: customers' support tickets (`t`, `ip`, `userAgent`, `about` what they were doing, `status` what they got: `503`, `429`, `403` or `'blocked'`, `text`), newest last; list them in the comms console (D-65) |
 | Customers | `customers.served`, `.failed`, `.lost` | How many customer requests went through, how many the player's actions failed, how many shoppers gave up (for the report) |
-| The ending | `ending` | `'banished'`, `'souls-lost'`, `'flatline'`, `'return'`, or the shift's verdict `'clean-handover'`, `'rough-handover'`, `'walked-away'` (D-118); undefined while playing |
-| The shift | `clock.shiftEndsAt` | Game ms when the shift ends (Easy ~4, Medium ~3, Hard ~2.5 real min, D-260): a countdown the dashboard may show; at the limit the run ends with a verdict |
+| The ending | `ending` | `'banished'`, `'souls-lost'`, `'flatline'`, `'return'`, or the shift's verdict `'clean-handover'`, `'rough-handover'`, `'walked-away'` (D-118); undefined while playing. On Insanity (`hard`, D-283) never `'banished'` nor `'return'`: only a flatline, every soul or the shift's verdict end the night |
+| Death away (Insanity) | `death.awayUntil`, `death.round` | D-283: set while he has retreated (game ms when he comes back); `round` is his incursion, from 1. While `awayUntil` is set, don't draw him on the battlefield |
+| The shift | `clock.shiftEndsAt` | Game ms when the shift ends (Easy ~4, Medium ~3 real min, D-260; Insanity 15, D-282): a countdown the dashboard may show; at the limit the run ends with a verdict |
 | Everything that happened | `events` | See §4. The source for animations and the report |
 
 ### 2.1 Detection data (SYS-20, D-110)
@@ -169,6 +170,10 @@ Every button, console and (later) shell command sends one of these. It returns `
 | `patch-applied` | A deploy finished | Small "sealed" beat |
 | `banished` | Every door is closed (soul doors by their real fix, taps included) and no foothold is left, or provisionally with a foothold left (D-44, D-45) | The calm before the ending |
 | `return` | He came back through a missed foothold | The worst jump-scare of the game |
+| `retreated` | **Insanity only** (D-283): every route is closed, so he withdraws; no ending (`round`: the incursion that ended). He comes back 30–45 real s later | He fades out; the room warms a little. Not "banished": the night goes on |
+| `death-back` | **Insanity only** (D-283): he is back, a new incursion (`round`), from fresh addresses, and through a foothold left if `through` is set (don't show `through`: a spoiler) | "He is back": a cold flash, his shape at a different door |
+| `wave-turned-away` | **Insanity only** (D-284): a minion's wave (`minion`) fell due while its fix (`by`) stands; no wave plays | A rat bounces off the closed door |
+| `tap-probed` | **Insanity only** (D-284): a scraper came back to a tap (`tap`) its block shuts: one 403 in the log, no drip, no alert | The seal glints |
 | `ending` | The run is over (`ending`, final `souls`, `heartbeat`) | Go to the ending scene |
 | `training-step` / `training-step-done` / `drill-complete` | The training shift only (§1.2): a step's text starts (`step` its `TRAINING_STEPS` id) / its action was done or it timed out (`by`) / the drill is over | Overlay: next text / the `done` line / the card |
 | `action` | Something the player did (`ok`, `note`) | Usually nothing; the console already answered |
