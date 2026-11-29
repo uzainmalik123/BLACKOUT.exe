@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { Difficulty } from './rules/vocabulary';
-import { BriefingScreen, MenuScreen, NightShift, TitleScreen, stopAllAudio, type BriefingResult, type MenuChoice } from './frontend';
+import { BriefingScreen, MenuScreen, NightShift, TitleScreen, music, stopAllAudio, type BriefingResult, type MenuChoice } from './frontend';
 
 export const TITLE = 'BLACKOUT.exe';
 
@@ -18,6 +18,9 @@ export function App() {
   // starts its own sound as it mounts, before this runs, so the briefing's is stopped at the hand-over instead.
   useEffect(() => {
     if (screen.kind !== 'briefing' && screen.kind !== 'night') stopAllAudio();
+    // the music outlives the screens and crossfades between them (D-301); the night's director picks its own
+    if (screen.kind === 'title' || screen.kind === 'menu') music.setScene('menu');
+    else if (screen.kind === 'briefing') music.setScene('cabin');
   }, [screen.kind]);
 
   if (screen.kind === 'menu') {

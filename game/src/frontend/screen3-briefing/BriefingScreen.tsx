@@ -12,6 +12,7 @@ import { Cinematic } from './Cinematic';
 import { CabinScene } from './cabinScene';
 import { LogoCanvas } from './LogoCanvas';
 import { Narrator } from './narrator';
+import { music } from '../shared/music';
 import { QUIZ } from './cinema/facts';
 import { SHOTS, TOTAL } from './cinema/timeline';
 import './BriefingScreen.css';
@@ -62,6 +63,8 @@ export function BriefingScreen({ title, choice, onBegin, onBack }: BriefingScree
   useEffect(() => {
     callbacks.current = { onBegin, onBack };
   });
+  // the cabin's music steps aside while the video speaks (D-185, D-301)
+  useEffect(() => music.setQuiet(nav.mode === 'video'), [nav.mode]);
 
   /** Start the night shift: the light dies until only the eyes are left, then hand over. */
   const finish = useCallback((nav: Nav) => {

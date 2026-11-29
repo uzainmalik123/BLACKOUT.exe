@@ -11,5 +11,6 @@ export type { BriefingScreenProps } from './screen3-briefing/BriefingScreen';
 export { BriefingFiles } from './screen3-briefing/DocPanel';
 export { DOCS, type BriefingResult } from './screen3-briefing/briefing';
 export { installAudioLifecycle, isMasterMuted, setMasterMuted, stopAllAudio } from './shared/audio';
+export { music } from './shared/music';
 export { NightShift } from './night/NightShift';
 export type { NightShiftProps } from './night/NightShift';
