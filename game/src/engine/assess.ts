@@ -140,7 +140,7 @@ function index(events: GameEvent[]): Kinds {
   for (const kind of KINDS) (k[kind] as GameEvent[] | undefined) ??= [];
   return k;
 }
-const KINDS: readonly GameEvent['kind'][] = ['move-started', 'move-landed', 'move-cut', 'wave-started', 'wave-ended', 'action', 'kiro', 'souls-stolen', 'tip-off', 'alert-opened', 'alert-closed', 'tap-opened', 'tap-closed', 'door-shut', 'door-reopened', 'proxies', 'ticket', 'customer-lost', 'patch-applied', 'banished', 'return', 'ending', 'shift-begun', 'incident-declared', 'flag-confirmed', 'rule-evaded'];
+const KINDS: readonly GameEvent['kind'][] = ['move-started', 'move-landed', 'move-cut', 'wave-started', 'wave-ended', 'action', 'kiro', 'souls-stolen', 'tip-off', 'alert-opened', 'alert-closed', 'tap-opened', 'tap-closed', 'door-shut', 'door-reopened', 'proxies', 'ticket', 'customer-lost', 'patch-applied', 'banished', 'return', 'retreated', 'death-back', 'ending', 'shift-begun', 'incident-declared', 'flag-confirmed', 'rule-evaded'];
 
 /** Game time as the player saw it on the clock: minutes, or hours and minutes. */
 export function fmtGameMs(ms: number): string {
@@ -382,6 +382,23 @@ function lookShowedDoor(a: Action, door: MoveId, know: Knowledge, doorIps: Set<s
   return (act.shownAbout ?? []).includes(door);
 }
 
+/** D-283: one of his returns on Insanity: when he came back, how long until a relevant action, what he got in with, how long he stayed. */
+interface Return { at: number; caught?: number; broke: MoveId[]; left?: number }
+
+/** D-283 (Insanity): his returns over the night, and the footholds he came back through. Empty on the other levels. */
+function insanityNight(world: World, k: Kinds, relevant: Action[], whenRelevant: (a: Action) => number, end: number): { on: boolean; returns: Return[]; through: Foothold[] } {
+  const on = CONFIG[world.difficulty].returns !== undefined;
+  const returns = k['death-back'].map((back) => {
+    const away = k.retreated.find((e) => e.id > back.id);
+    const until = away?.id ?? Infinity;
+    const noticed = relevant.find((a) => whenRelevant(a) > back.t || (a.id > back.id && whenRelevant(a) === back.t));
+    const caught = noticed && whenRelevant(noticed) <= (away?.t ?? end) ? whenRelevant(noticed) - back.t : undefined;
+    const broke = [...new Set(k['move-landed'].filter((e) => e.id > back.id && e.id < until && MOVE_BY_ID[e.move].stage >= 2).map((e) => e.move))];
+    return { at: back.t, ...(caught !== undefined && { caught }), broke, ...(away && { left: away.t - back.t }) };
+  });
+  return { on, returns, through: k['death-back'].flatMap((e) => (e.through ? [e.through] : [])) };
+}
+
 /** SYS-21: the assessment of the world as it stands. Pure: the same world gives the same answer. */
 export function evaluate(world: World): Assessment {
   const events = world.events;
@@ -425,6 +442,9 @@ export function evaluate(world: World): Assessment {
     } else if (took > GRADING.slowNotice) mistakes.push({ phase: 'detect', title: `Stage ${stage} went unnoticed for ${fmtGameMs(took)}`, why: 'Every minute the attacker works unseen is a minute of theft or damage: watch the busiest addresses, the error rate and the alerts (NIST SP 800-61, detection and analysis).' });
   }
   if (starts.length > 0) phases.detect.status = gaps.some((g) => g.type === 'stage-unseen') ? 'behind' : 'current';
+  // D-283 (Insanity): each of his returns is noticed (or not) like a stage, from the moment he is back.
+  const night = insanityNight(world, k, relevant, whenRelevant, end);
+  for (const r of night.returns) notices.push(r.caught ?? end - r.at);
   const meanNotice = notices.length > 0 ? notices.reduce((a, b) => a + b, 0) / notices.length : undefined;
   const detectBase: Grade = starts.length === 0 ? 'A' : bandOf(meanNotice, GRADING.notice);
   // False leads (D-233): flags on addresses that were never an attacker's. Two or more cost detect a letter.
@@ -438,7 +458,7 @@ export function evaluate(world: World): Assessment {
   }
 
   // --- Contain: from his first move to the first fix that held (a cut by anything but an IP block, a door shut, or banishment).
-  const held = events.find((e) => (e.kind === 'move-cut' && e.by !== 'DEF-06') || e.kind === 'door-shut' || e.kind === 'banished');
+  const held = events.find((e) => (e.kind === 'move-cut' && e.by !== 'DEF-06') || e.kind === 'door-shut' || e.kind === 'banished' || e.kind === 'retreated');
   const contained = firstStart !== undefined && held !== undefined && held.t >= firstStart ? held.t - firstStart : undefined;
   facts.push({ label: 'Time to contain', value: contained === undefined ? 'never' : fmtGameMs(contained) });
   const decided = decisionsTally(world); // SYS-25 (D-261): a fact, no grade
@@ -454,6 +474,19 @@ export function evaluate(world: World): Assessment {
     const start = [...starts].reverse().find((e) => e.move === active.move);
     gaps.push({ type: 'move-uncontained', since: start?.t ?? active.startedAt });
     phases.contain.evidence.push(`${MOVE_BY_ID[active.move as MoveId].name.toLowerCase()} is running now`);
+  }
+
+  // D-283 (Insanity): how each return went: noticed when, did he get past the scan, when did he leave.
+  night.returns.forEach((r, i) => {
+    facts.push({ label: `Return ${i + 1} (at ${fmtGameMs(r.at)})`, value: `${r.caught === undefined ? 'never noticed' : `noticed after ${fmtGameMs(r.caught)}`}; ${r.broke.length === 0 ? 'held at the door' : `got in (${r.broke.map((m) => MOVE_BY_ID[m].name.toLowerCase()).join(', ')})`}; ${r.left === undefined ? 'still in at the end' : `gone after ${fmtGameMs(r.left)}`}` });
+  });
+  const broke = night.returns.filter((r) => r.broke.length > 0).length;
+  if (night.returns.length > 0) {
+    facts.push({ label: 'Returns held at the door', value: `${night.returns.length - broke} of ${night.returns.length}` });
+    if (broke > 0) {
+      points.contain += broke * 2 >= night.returns.length ? 2 : 1;
+      mistakes.push({ phase: 'contain', title: `He got back in on ${broke} of his ${night.returns.length} returns`, why: 'An attacker who is pushed out comes back, through whatever is still open: a fix that held once must hold all night. Patch what he used, and close the doors he has not tried yet (NIST SP 800-61r2, containment and eradication).' });
+    }
   }
 
   // Souls lost.
@@ -527,7 +560,7 @@ export function evaluate(world: World): Assessment {
   const missed: string[] = [];
   for (const f of FOOTHOLDS) {
     const planted = landed.find((e) => MOVE_BY_ID[e.move].foothold === f);
-    if (returned?.through === f) missed.push(`${FOOTHOLD_NAME[f]}${planted ? ` (${MOVE_BY_ID[planted.move].name.toLowerCase()})` : ''}: he came back through it`);
+    if (returned?.through === f || night.through.includes(f)) missed.push(`${FOOTHOLD_NAME[f]}${planted ? ` (${MOVE_BY_ID[planted.move].name.toLowerCase()})` : ''}: he came back through it`);
     else if (left.has(f) && world.ending !== 'banished') missed.push(`${FOOTHOLD_NAME[f]}${planted ? ` (${MOVE_BY_ID[planted.move].name.toLowerCase()})` : ''}`);
     if (!left.has(f) || !planted) continue;
     const queried = f === 'planted-file' ? relevant.some((a) => a.id > planted.id && a.action.type === 'DEF-03') : relevant.some((a) => a.id > planted.id && a.action.type === 'DEF-02');
@@ -549,6 +582,10 @@ export function evaluate(world: World): Assessment {
   }
   if (down !== undefined) downtime += end - down;
   facts.push({ label: 'Downtime caused (plug pulled)', value: fmtGameMs(downtime) });
+  if (night.on && end > 0) { // D-283: over Insanity's whole night, what the player held
+    facts.push({ label: 'Souls kept', value: total ? `${total - lost} of ${total} (${Math.round((100 * (total - lost)) / total)} %)` : '-' });
+    facts.push({ label: 'Uptime', value: `${Math.round((100 * (end - downtime)) / end)} % of the night` });
+  }
   if (downtime > GRADING.downtime.long) points.recover += 2;
   else if (downtime > GRADING.downtime.some) points.recover += 1;
   if (downtime > GRADING.downtime.some) mistakes.push({ phase: 'recover', title: `The shop was offline for ${fmtGameMs(downtime)} by your own hand`, why: 'Self-inflicted downtime costs the business as surely as the attack does: pull the plug only when the alternative is worse, and bring it back as soon as the route is closed (NIST SP 800-61r2, containment criteria).' });

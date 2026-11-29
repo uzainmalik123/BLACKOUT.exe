@@ -220,6 +220,10 @@ export interface World {
     tippedOff: boolean; // he has been tipped off at least once this run (D-31: the quiet harvest)
     quietSince?: number; // SYS-07: routes closed with a foothold left
     returnedThrough?: Foothold;
+    round: number; // D-283: his incursion, from 1; on Insanity each comeback after a retreat is the next
+    roundFrom: number; // D-283: the index in `played` where this incursion began (his story, stage order and the finale count from here)
+    awayUntil?: number; // D-283: he retreated (Insanity); he comes back at this game time
+    avoid: MoveId[]; // D-283: the moves he got in by last incursion; he comes back through another door while one is open
     resume: Partial<Record<MoveId, { variant: string; cursor: number; soulCap?: number; soulsTaken?: number; takesAll?: boolean }>>; // where an IP-cut move continues from a fresh address (D-24), and where a paused visit carries on with its cap (D-42, D-45)
     noRepeat?: MoveId; // D-41: cut by a stopper; not picked again until he has started a different move
     shutDoors: MoveId[]; // D-44: big soul doors shut right now (a stopper holds for every half he may play); refreshed every tick, see doors.ts
@@ -297,7 +301,7 @@ export function initialWorld(seed: number, difficulty: Difficulty): World {
     comms: { notifiedAt: {} },
     assess: initialAssess(),
     struggle: { suggestions: 0 },
-    death: { knowledge: [], forgedToken: false, played: [], nextMoveAt: 0, alongsideAt: 0, stageSkips: 0, pacingDelayed: false, skipWait: false, tippedOff: false, resume: {}, shutDoors: [], ipCutsInRow: 0, proxies: false, nextId: 1 },
+    death: { knowledge: [], forgedToken: false, played: [], nextMoveAt: 0, alongsideAt: 0, stageSkips: 0, pacingDelayed: false, skipWait: false, tippedOff: false, resume: {}, shutDoors: [], ipCutsInRow: 0, proxies: false, nextId: 1, round: 1, roundFrom: 0, avoid: [] },
     replays: [],
     waves: [],
     nextWaveAt: { ...config.minions.firstWaveGameMs },

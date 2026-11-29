@@ -26,7 +26,7 @@ export function isHisDoor(world: World, move: Move): boolean {
 export function playableVariants(world: World, library: RecordingLibrary, move: Move): Variant[] {
   if (!needsHold(world, move)) return [];
   const his = isHisDoor(world, move);
-  if (landed(world, move.id) && !his) return [];
+  if (landedThisRound(world, move.id) && !his) return [];
   return doorHalves(world, library, move)
     .filter((v) => !blocksPick(world, move, { ...v.info, ip: 'fresh' })) // D-231: an untried WAF rule is attempted, not avoided
     .filter((v) => !his || unstolen(world, v) > 0);
@@ -39,6 +39,16 @@ export function pickHalf(world: World, variants: Variant[]): Variant | undefined
   let best: Variant | undefined;
   for (const v of variants) if (!best || unstolen(world, v) > unstolen(world, best)) best = v;
   return best;
+}
+
+/** D-283: what he has played in this incursion (all of it, but on Insanity after a retreat). */
+export function playedThisRound(world: World): World['death']['played'] {
+  return world.death.played.slice(world.death.roundFrom);
+}
+
+/** D-283: the move landed in this incursion: a story move he comes back to after a retreat is open to him again. */
+export function landedThisRound(world: World, move: MoveId): boolean {
+  return playedThisRound(world).some((p) => p.move === move && p.outcome === 'landed');
 }
 
 /** The address ranges Death's fresh addresses come from: TEST-NET-3 (D-15), then TEST-NET-2 once it is all blocked (D-45). */
@@ -62,7 +72,7 @@ export function play(world: World, chosen: Variant): void {
     startReplay(world, { ...chosen, info: { ...chosen.info, ip: ips[0]! } }, 'death', ips);
     return;
   }
-  const variant = world.firewall.blocked.includes(chosen.info.ip) ? { ...chosen, info: { ...chosen.info, ip: freshIp(world) } } : chosen;
+  const variant = world.firewall.blocked.includes(chosen.info.ip) || world.death.round > 1 ? { ...chosen, info: { ...chosen.info, ip: freshIp(world) } } : chosen;
   startReplay(world, variant, 'death');
 }
 
@@ -81,7 +91,7 @@ export function openRoutes(world: World, library: RecordingLibrary): Move[] {
 }
 
 export function highestStagePlayed(world: World): number {
-  return Math.max(0, ...world.death.played.filter((p) => p.outcome === 'landed').map((p) => MOVES.find((m) => m.id === p.move)!.stage));
+  return Math.max(0, ...playedThisRound(world).filter((p) => p.outcome === 'landed').map((p) => MOVES.find((m) => m.id === p.move)!.stage));
 }
 
 /** The next stage Death may enter: the lowest recorded stage above the highest he has landed (a stage with no recording is skipped). */
@@ -121,6 +131,10 @@ export function checkBanishment(world: World, library: RecordingLibrary): void {
     delete world.death.quietSince;
     return;
   }
+  if (CONFIG[world.difficulty].returns) {
+    retreat(world); // D-283: on Insanity nothing of this ends the night
+    return;
+  }
   const left = footholds(world);
   if (left.size === 0) {
     if (world.taps.open.length > 0) return; // D-44: every door closed, open taps included
@@ -141,9 +155,48 @@ export function checkBanishment(world: World, library: RecordingLibrary): void {
   endRun(world, 'return');
 }
 
+/**
+ * D-283 (Insanity): every route closed (the banishment test, taps aside: they aren't his) makes him retreat, not lose.
+ * He comes back after a seeded pause (`returns.pauseGameMs`); a foothold left brings him back through it.
+ */
+function retreat(world: World): void {
+  const { min, max } = CONFIG[world.difficulty].returns!.pauseGameMs;
+  world.death.awayUntil = world.clock.gameMs + min + Math.round(nextRandom(world) * (max - min));
+  emit(world, { kind: 'retreated', round: world.death.round });
+}
+
+/**
+ * D-283: his next incursion. His story starts again from the lowest stage (stage order, the finale and the moves
+ * that landed count from here), from fresh addresses, preferring quiet variants, and not through a door he got in
+ * by last time while another is open. What he knows (the map, a leaked secret) and what the world still holds for
+ * him (a session, an account, a door's unpatched hole) stay: the player's fixes are what keep him out.
+ */
+function comeBack(world: World): void {
+  const d = world.death;
+  const left = footholds(world);
+  const through = FOOTHOLDS.find((f) => left.has(f));
+  d.avoid = playedThisRound(world).filter((p) => p.outcome === 'landed' && MOVES.find((m) => m.id === p.move)!.stage >= 2).map((p) => p.move);
+  d.round += 1;
+  d.roundFrom = d.played.length;
+  delete d.awayUntil;
+  delete d.stuckSince;
+  delete d.quietSince;
+  delete d.noRepeat;
+  delete d.lastPick;
+  d.stageSkips = 0;
+  d.pacingDelayed = false;
+  d.ipCutsInRow = 0;
+  d.proxies = false;
+  d.resume = {};
+  if (through) d.returnedThrough = through;
+  else delete d.returnedThrough;
+  d.nextMoveAt = world.clock.gameMs;
+  emit(world, { kind: 'death-back', round: d.round, ...(through && { through }) });
+}
+
 /** D-41: once the ransom (ATK-17, the finale) has landed he starts nothing new; SYS-07 still counts his open routes. */
 export function finaleLanded(world: World): boolean {
-  return world.death.played.some((p) => p.move === 'ATK-17' && p.outcome === 'landed');
+  return playedThisRound(world).some((p) => p.move === 'ATK-17' && p.outcome === 'landed');
 }
 
 /** What he could start now: the moves the Director can pick, only his doors after the finale (D-41). */
@@ -192,7 +245,12 @@ function doorToVisit(world: World, library: RecordingLibrary, doors: Move[]): Mo
 
 export function directorTick(world: World, library: RecordingLibrary): void {
   if (world.shift.beganAt === undefined) return; // SYS-22 (D-230): nothing of his before engine.beginShift()
-  if (world.ending || world.nginx === 'stopped') return; // nothing reaches a stopped server
+  if (world.ending) return;
+  if (world.death.awayUntil !== undefined) { // D-283: he retreated; back once his pause is over
+    if (world.clock.gameMs < world.death.awayUntil) return;
+    comeBack(world);
+  }
+  if (world.nginx === 'stopped') return; // nothing reaches a stopped server
   // D-259: as many of his moves at once as the level allows (Easy one, Medium and Hard two); never the same move twice
   const running = deathReplays(world);
   if (running.length >= CONFIG[world.difficulty].movesAtOnce) return;
@@ -231,7 +289,7 @@ export function directorTick(world: World, library: RecordingLibrary): void {
   if (story.length === 0) return;
   world.death.lastPick = 'story';
   // D-41: not the move just cut by a stopper, unless it is the only one he could pick (KI-56, D-43).
-  const fresh = story.filter((m) => m.id !== world.death.noRepeat);
+  const fresh = story.filter((m) => m.id !== world.death.noRepeat && !world.death.avoid.includes(m.id)); // D-283: another door than last time
   const pool = fresh.length > 0 ? fresh : story;
   const top = Math.max(...pool.map((m) => m.stage));
   const move = pick(world, pool.filter((m) => m.stage === top));
@@ -241,10 +299,13 @@ export function directorTick(world: World, library: RecordingLibrary): void {
     return;
   }
   const variants = playableVariants(world, library, move);
-  const untried = variants.filter((v) => !world.death.played.some((p) => p.move === move.id && p.variant === v.variant));
-  const open = untried.filter((v) => !world.firewall.blocked.includes(v.info.ip));
+  // D-283: back after a retreat he prefers the quiet variants, and tries again what he tried last time
+  const back = world.death.round > 1;
+  const ordered = back ? [...variants].sort((a, b) => Number(b.info.quiet) - Number(a.info.quiet)) : variants;
+  const untried = ordered.filter((v) => !(back ? playedThisRound(world) : world.death.played).some((p) => p.move === move.id && p.variant === v.variant));
+  const open = back ? untried : untried.filter((v) => !world.firewall.blocked.includes(v.info.ip));
   const resumable = variants.find((v) => world.death.resume[move.id]?.variant === v.variant);
-  const chosen = (resumable ?? open[0] ?? untried[0] ?? variants[0])!;
+  const chosen = (resumable ?? open[0] ?? untried[0] ?? ordered[0])!;
   if (move.stage > nextStage(world, library)) world.death.stageSkips -= 1;
   play(world, chosen);
 }

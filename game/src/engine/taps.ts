@@ -62,10 +62,22 @@ function leakable(world: World, id: TapId): number[] {
   return (tap.leaks === 'every-customer' ? SEED_ACCOUNTS.map((a) => a.id) : [...tap.leaks]).filter((k) => !stolen.has(k));
 }
 
-function open(world: World): void {
+/** D-283 (Insanity): the scrapers come back all night; one at a tap its block shuts gets a 403 and leaks nothing. */
+function probe(world: World): void {
+  const shut = TAPS.filter((t) => tapClosed(world, t.id));
+  if (shut.length === 0) return;
+  const tap = shut[Math.floor(nextTapRandom(world) * shut.length)]!;
+  const first = REQUESTS[tap.id][0]!;
+  line(world, tap.id, { ...first, status: 403, bytes: 0 });
+  emit(world, { kind: 'tap-probed', tap: tap.id });
+}
+
+/** Opens a tap; true if one opened. On Insanity (D-283) a tap may open again once it has closed, while its block isn't in place. */
+function open(world: World): boolean {
+  const again = CONFIG[world.difficulty].returns !== undefined;
   // A tap with nothing left to leak (its rows already stolen another way) never opens.
-  const pool = TAPS.filter((t) => !world.taps.opened.includes(t.id) && !tapClosed(world, t.id) && leakable(world, t.id).length > 0);
-  if (pool.length === 0) return;
+  const pool = TAPS.filter((t) => (again ? !world.taps.open.some((o) => o.id === t.id) : !world.taps.opened.includes(t.id)) && !tapClosed(world, t.id) && leakable(world, t.id).length > 0);
+  if (pool.length === 0) return false;
   const tap = pool[Math.floor(nextTapRandom(world) * pool.length)]!;
   const now = world.clock.gameMs;
   world.taps.opened.push(tap.id);
@@ -73,6 +85,7 @@ function open(world: World): void {
   emit(world, { kind: 'tap-opened', tap: tap.id });
   line(world, tap.id, REQUESTS[tap.id][0]!); // a scraper finds it: the listing or the first page
   openTapAlert(world, tap.id, REQUESTS[tap.id][0]!.target); // D-232: a tap's alert opens with the tap, from that first line
+  return true;
 }
 
 /** One drip: about 1 % of the total souls from the rows the tap really leaks, chosen from the taps' stream. */
@@ -107,8 +120,9 @@ export function stepTaps(world: World): void {
       t.nextDripAt += cfg.dripEveryGameMs;
     }
   }
-  if (pestsMayStart(world) && now >= world.taps.nextAt && world.taps.open.length < cfg.maxOpen && world.taps.opened.length < TAPS.length) { // D-230: taps wait for his first move
-    open(world);
+  const again = CONFIG[world.difficulty].returns !== undefined; // D-283: on Insanity the taps keep coming all night
+  if (pestsMayStart(world) && now >= world.taps.nextAt && world.taps.open.length < cfg.maxOpen && (again || world.taps.opened.length < TAPS.length)) { // D-230: taps wait for his first move
+    if (!open(world) && again) probe(world);
     world.taps.nextAt = now + cfg.everyGameMs.min + Math.round(nextTapRandom(world) * (cfg.everyGameMs.max - cfg.everyGameMs.min));
   }
 }

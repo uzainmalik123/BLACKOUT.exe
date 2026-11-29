@@ -3,10 +3,8 @@ import { evaluate } from './assess';
 // SYS-16: the playthrough sims of PRD §10, headless, seed 1, Medium, on the made-up library (test-fixtures).
 // They assert only from the event log (SYS-10); SIM-2's and SIM-5's report lines read SYS-11's grading of it.
 import { describe, expect, it } from 'vitest';
-import { MINION_BY_ID } from '../rules/minions';
 import { MOVE_BY_ID, SOUL_DOORS } from '../rules/moves';
-import { TAP_BY_ID } from '../rules/taps';
-import { FOOTHOLDS, type Difficulty, type Feature, type MinionId, type MoveId, type Patch, type PlayerAction, type Stopper } from '../rules/vocabulary';
+import { FOOTHOLDS, type Difficulty, type MinionId, type MoveId, type PlayerAction } from '../rules/vocabulary';
 import type { GameEvent } from './log';
 import { eventsOfKind } from './log';
 import type { RecEvent } from '../recordings/format';
@@ -16,12 +14,13 @@ import { runSim, type ScriptedPlayer, type SimResult } from './sim';
 import { soulsStolen } from './souls';
 import { committedLibrary } from './test-fixtures/committed';
 import { stepWaves } from './minions';
-import { renderAccessLog, stepReplays } from './replay';
+import { stepReplays } from './replay';
 import { initialWorld, type World } from './state';
 import { FIXTURE_LIBRARY, fakeRecording } from './test-fixtures/recordings';
 import { noShift } from './shift';
 import { noDecisions } from './decisions';
 import { WHOLE_RUN_TIMEOUT_MS } from './test-fixtures/timeouts';
+import { bringBack, closeMinion, closingTaps, contain, eradicate, reactor, recover, playbook, withTaps } from './test-fixtures/players';
 
 const SHIFT_VERDICTS: ReadonlySet<string> = new Set(['clean-handover', 'rough-handover', 'walked-away']);
 
@@ -31,71 +30,6 @@ const sim = (player: ScriptedPlayer, maxRealMs = 20 * REAL_MIN, seed = 1): SimRe
 const pastShift = (player: ScriptedPlayer, maxRealMs = 20 * REAL_MIN, seed = 1): SimResult => runSim({ seed, player, library: FIXTURE_LIBRARY, maxRealMs, setup: noShift });
 const ending = (r: SimResult) => eventsOfKind(r.world, 'ending')[0]?.ending;
 const kinds = (r: SimResult) => r.events.map((e) => e.kind);
-
-type Act = (a: PlayerAction) => void;
-/** A player that reacts to each new event once, in order, `reactAfterRealMs` after it happened (nobody reads a log instantly). */
-function reactor(onEvent: (e: GameEvent, w: World, act: Act) => void, reactAfterRealMs = 1000): ScriptedPlayer {
-  let seen = 0;
-  return (w, realElapsed) => {
-    const out: PlayerAction[] = [];
-    const act: Act = (a) => out.push(a);
-    for (; seen < w.events.length && w.events[seen]!.t / 30 + reactAfterRealMs <= realElapsed; seen++) onEvent(w.events[seen]!, w, act);
-    return out;
-  };
-}
-
-/** A focused read of an address's lines in the access log, as the player's grep shows them (a relevant look, D-115). */
-function investigate(w: World, ip: string): PlayerAction {
-  const shown = renderAccessLog(w).split('\n').filter((l) => l.startsWith(`${ip} `)).slice(-20);
-  return { type: 'DEF-01', query: `grep ${ip} /var/log/nginx/access.log`, shown, shownTotal: shown.length };
-}
-
-/** Close a minion wave with its one correct action (PRD §4). */
-function closeMinion(minion: MinionId, act: Act): void {
-  for (const s of MINION_BY_ID[minion].closedBy) {
-    if (s.action === 'DEF-12') act({ type: 'DEF-12', rule: s.rule });
-    if (s.action === 'DEF-07') act({ type: 'DEF-07' });
-    if (s.action === 'DEF-10') act({ type: 'DEF-10', feature: s.feature, enabled: true });
-  }
-}
-
-/** The containment the playbook applies when a move starts: close the route it uses, fast, then the real fix. */
-function contain(move: MoveId, ip: string, w: World, act: Act, options: { noLoginRateLimit?: boolean; skipPatch?: Patch; skipFeature?: Feature } = {}): void {
-  const stoppers: Stopper[] = MOVE_BY_ID[move].stoppedBy;
-  for (const s of stoppers) {
-    if (s.action === 'DEF-10' && s.feature !== options.skipFeature) act({ type: 'DEF-10', feature: s.feature, enabled: s.feature === 'feedback-captcha' });
-    if (s.action === 'DEF-12') act({ type: 'DEF-12', rule: s.rule });
-    if (s.action === 'DEF-13' && s.patch !== options.skipPatch) act({ type: 'DEF-13', patch: s.patch });
-    if (s.action === 'DEF-07' && !options.noLoginRateLimit) act({ type: 'DEF-07' });
-    if (s.action === 'DEF-09') act({ type: 'DEF-09' });
-    if (s.action === 'DEF-16' && s.account === 'admin') act({ type: 'DEF-16', email: 'admin@juice-sh.op' });
-  }
-  if (stoppers.every((s) => 'undo' in s)) act({ type: 'DEF-06', ip, op: 'add' }); // the strike moves: at least cut this variant
-}
-
-/** Recover from a defacement (DEF-17): restore the latest backup taken before the move started. */
-function recover(move: MoveId, w: World, act: Act): void {
-  if (w.defacements.some((d) => d.by === move)) {
-    const started = eventsOfKind(w, 'move-started').find((e) => e.move === move)!;
-    const backup = [...w.backups].reverse().find((b) => b.takenAt <= started.t)!;
-    act({ type: 'DEF-17', backupId: backup.id });
-  }
-}
-
-/** Eradicate what a landed move left behind (SIM-5): accounts, files, hijacks, the forged token, then recover. */
-function eradicate(move: MoveId, w: World, act: Act): void {
-  for (const a of w.accounts) if (a.createdBy === move) act({ type: 'DEF-14', email: a.email });
-  for (const f of w.files) if (f.plantedBy === move) act({ type: 'DEF-15', path: f.path });
-  for (const a of w.accounts) if (a.hijackedBy === move && a.passwordResetAt === undefined) act({ type: 'DEF-16', email: a.email });
-  if (MOVE_BY_ID[move].foothold === 'forged-token') act({ type: 'DEF-13', patch: 'token-verify' });
-  recover(move, w, act);
-}
-
-/** Bring a feature back once its patch has landed (the recover step of containing well). */
-const FEATURE_OF_PATCH = { search: 'search', registration: 'registration' } as const;
-function bringBack(e: GameEvent, act: Act): void {
-  if (e.kind === 'patch-applied' && e.patch in FEATURE_OF_PATCH) act({ type: 'DEF-18', what: FEATURE_OF_PATCH[e.patch as keyof typeof FEATURE_OF_PATCH] });
-}
 
 describe('the playthrough sims (PRD §10, SYS-16)', { timeout: WHOLE_RUN_TIMEOUT_MS }, () => {
   it('SIM-1: a player who does nothing loses (every soul, a flatline, or walked away at the shift\'s end), never wins, and has lost at least half the souls before the 10th real minute (D-42, D-121)', () => {
@@ -174,23 +108,6 @@ describe('the playthrough sims (PRD §10, SYS-16)', { timeout: WHOLE_RUN_TIMEOUT
   });
 
   it('SIM-5: the playbook (snapshot, contain, find and remove footholds, patch, restore, bring back, close every tap) hands over cleanly inside the night, and banishes Death with no return given his whole story', () => {
-    const playbook = () => { let snapshotted = false; return withTaps(reactor((e, w, act) => {
-      if (e.kind === 'alert-opened' && !snapshotted) {
-        snapshotted = true;
-        act({ type: 'DEF-05', name: 'initial' });
-      }
-      // what the change freeze refused before the first alert, applied once the incident is declared (D-230)
-      if (e.kind === 'incident-declared') for (const live of w.replays.filter((x) => x.owner === 'death')) contain(live.move as MoveId, live.ip, w, act);
-      if (e.kind === 'move-started') act(investigate(w, e.ip)); // detect first: read what the new address did (D-260's bands judge noticing in seconds)
-      if (e.kind === 'move-started') contain(e.move, e.ip, w, act);
-      if (e.kind === 'wave-started') closeMinion(e.minion, act);
-      if (e.kind === 'move-landed') eradicate(e.move, w, act);
-      bringBack(e, act);
-      if (e.kind === 'souls-stolen' && w.comms.escalatedAt === undefined) {
-        act({ type: 'DEF-19' });
-        act({ type: 'DEF-20', to: 'legal' });
-      }
-    })); };
     const night = sim(playbook()); // D-260: the 3-minute night ends with the shift's verdict
     expect(ending(night)).toBe('clean-handover');
     for (const phase of ['detect', 'contain', 'eradicate', 'recover'] as const) expect(['A', 'B'], `night ${phase}`).toContain(evaluate(night.world).grades[phase]);
@@ -242,20 +159,6 @@ describe('the playthrough sims (PRD §10, SYS-16)', { timeout: WHOLE_RUN_TIMEOUT
     }
   });
 });
-
-/** D-44: a win needs every tap closed, so the winning players close each one as it opens. */
-function withTaps(player: ScriptedPlayer): ScriptedPlayer {
-  return (w, realElapsed) => [...player(w, realElapsed), ...closingTaps(w)];
-}
-
-/**
- * D-42: the harvest sims measure the harvest, so their scripted players also close each leaky tap the moment it opens
- * (one WAF path block, as any player who reads the alert would).
- */
-function closingTaps(w: World): PlayerAction[] {
-  return w.taps.open.filter((t) => !w.waf.some((r) => r.kind === 'block-path' && r.path === TAP_BY_ID[t.id].closedBy.rule.path))
-    .map((t) => ({ type: 'DEF-12', rule: TAP_BY_ID[t.id].closedBy.rule }));
-}
 
 describe('SIM-8: the harvest at its recorded speed (D-31, on the halves: D-42)', { timeout: WHOLE_RUN_TIMEOUT_MS }, () => {
   /** On Hard, ATK-08.f: does the player turn search off within 60 real s of the first SQLITE_ERROR in the app log? */
