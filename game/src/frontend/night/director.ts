@@ -16,7 +16,9 @@ import type { KiroLine } from './KiroPanel';
 import { CAMS, kiroArmRoot, lerpCam, onScreen, paintEyes, paintHands, paintOffice, walkCam, type Cam, type OfficeView } from './office';
 import { talkLevel, type GhostPose, type Mood, type Speech } from '../shared/ghost';
 import type { Run } from './run';
-import { Soundscape, type Bus } from './sound';
+import { DEFAULT_VOLUME, Soundscape, type Bus } from './sound';
+import { sfxFor, type SfxId } from './sfx';
+import { music, tensionFor } from '../shared/music';
 import { markSeen } from '../shared/seen';
 import { LASTS, envStep, lightAt, startEnv, urgencyOf } from './environment';
 
@@ -108,7 +110,10 @@ export class Night {
   private kiroSpeech: Speech | null = null;
   private subTimer = 0;
   private timers: number[] = [];
-  private volume = 0.35;
+  private volume = DEFAULT_VOLUME;
+  /** Alerts opened so far, and the last deploy tick (D-303). */
+  private alertsSeen = 0;
+  private lastDeployTick = 0;
   private menu = false;
   private paused = false;
   /** The first shift's tutorial is open: the night's clock waits for the player (D-252). */
@@ -174,6 +179,9 @@ export class Night {
     }
     this.sound.start();
     this.sound.setVolume(this.volume);
+    if (this.mode === 'training') this.sound.setCalm(true);
+    // the night's music (D-301): Insanity has its own, harsher; the drill's calm bed comes with the choice
+    music.setScene(this.mode === 'training' ? 'drill' : this.difficulty === 'hard' ? 'insanity' : 'night');
     void loadBaseline().catch((e: unknown) => this.ui.error(e instanceof Error ? e.message : String(e)));
     this.ui.phase(this.flow.phase);
     if (this.flow.phase === 'dark') this.sound.breathe(2);
@@ -243,6 +251,7 @@ export class Night {
   /** The report is open (D-263): the storm settles to a low rain with no more thunder, the heartbeat slows to a stop; the voices stay. */
   settle(): void {
     this.settled = true;
+    music.setScene('report');
     this.sound.setRain(0.15);
     this.sound.heartStop();
   }
@@ -262,6 +271,10 @@ export class Night {
   choose(mode: 'training' | 'shift'): void {
     if (this.mode) return;
     this.mode = mode;
+    if (mode === 'training') {
+      this.sound.setCalm(true);
+      music.setScene('drill');
+    }
     if (SEATED.has(this.flow.phase)) this.begin();
   }
 
@@ -282,6 +295,11 @@ export class Night {
 
   sfx(k: Parameters<Soundscape['fx']>[0]): void {
     this.sound.fx(k);
+  }
+
+  /** A sound of the screen's (D-303): the dock, the windows, the terminal, Kiro's reply. */
+  uiSound(k: SfxId): void {
+    this.sound.play(k);
   }
 
   // ------------------------------------------------------------------ the run
@@ -385,7 +403,11 @@ export class Night {
   }
 
   private onEvent(e: GameEvent): void {
-    // the drill (D-275): no reaction of the night's at all; the coach on the screen is the drill's voice
+    // what the player did and what answered (D-303), the drill's calm sounds included
+    for (const k of sfxFor(e, { drill: this.training, insanity: this.difficulty === 'hard', alertsBefore: this.alertsSeen })) this.sound.play(k);
+    if (e.kind === 'alert-opened') this.alertsSeen++;
+    if (e.kind === 'action' && e.ok && e.action.type === 'DEF-13') this.lastDeployTick = this.t;
+    // the drill (D-275): no other reaction of the night's; the coach on the screen is the drill's voice
     if (this.training) return;
     const r = reaction(e);
     this.env = envStep(this.env, this.t, [e]);
@@ -552,6 +574,14 @@ export class Night {
         const w = r.engine.world;
         const d = dangerOf(w.heartbeat, w.souls.stolen.length, w.souls.total);
         this.ui.tick(d);
+        if (!this.ending && SEATED.has(f.phase)) {
+          // a patch deploying ticks each second until its bell (D-303); the music's tension follows the open alerts (D-301)
+          if (w.patches.pending.length > 0 && !this.paused && this.t - this.lastDeployTick >= 1) {
+            this.lastDeployTick = this.t;
+            this.sound.play('tick');
+          }
+          if (!this.training) music.setTension(tensionFor(w.alerts.filter((a) => a.closedAt === undefined).length));
+        }
         if (f.phase === 'shift' && !this.ending) {
           for (const lvl of [1, 2, 3] as const) {
             if (d >= lvl && !this.warned.has(lvl)) {
