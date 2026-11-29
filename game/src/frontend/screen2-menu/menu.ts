@@ -14,14 +14,14 @@ export const DIFFICULTIES: readonly Difficulty[] = ['easy', 'medium', 'hard'];
 export const SCENARIO = { id: 'juice-shop', name: 'Juice Shop Breach' } as const;
 export type ScenarioId = (typeof SCENARIO)['id'];
 
-/** D-296: Hard is shown as Insanity wherever the player sees the level; its id stays `hard`. */
+/** D-282, D-296: Hard is shown as Insanity wherever the player sees the level; its id stays `'hard'`. */
 export const DIFFICULTY_LABEL: Record<Difficulty, string> = { easy: 'Easy', medium: 'Medium', hard: 'Insanity' };
 
 /** One line each (SCENES §2; D-296: Easy and Medium are guided, Insanity is for experts). */
 export const DIFFICULTY_LINE: Record<Difficulty, string> = {
   easy: 'New to security? Kiro guides you, and the night pauses to explain.',
   medium: "Some guidance, no pauses. Kiro hints when you're stuck.",
-  hard: 'For cybersecurity experts. Raw logs, no guidance.',
+  hard: 'For cybersecurity experts: everything at its worst, for a long night. Raw logs, no guidance.',
 };
 
 /** The warning picking Insanity opens (D-296); the night's length read from the config, never typed. */

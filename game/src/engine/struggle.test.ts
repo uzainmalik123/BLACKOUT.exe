@@ -113,14 +113,21 @@ describe('struggling (SYS-13)', () => {
     expect(eventsOfKind(w, 'suggestion').at(-1)).toMatchObject({ n: 3, reason: 'souls', t: 2 * idleGameMs + soulsWindowGameMs });
   });
 
-  it('on Easy the detector runs but unlocks nothing (Kiro helps anyway, KIRO-03); Hard unlocks and shows one like Medium (D-114)', () => {
+  it('on Easy the detector runs but unlocks nothing (Kiro helps anyway, KIRO-03); Hard unlocks and shows one like Medium (D-114), on its own longer windows (D-282)', () => {
     for (const [difficulty, count] of [['easy', 0], ['hard', 2]] as const) {
+      const idle = CONFIG[difficulty].struggle.idleGameMs;
       const w = initialWorld(1, difficulty);
-      while (w.clock.gameMs < 2 * idleGameMs + 1) { w.clock.gameMs += CONFIG[difficulty].tickGameMs; stepStruggle(w); }
+      while (w.clock.gameMs < 2 * idle + 1) { w.clock.gameMs += CONFIG[difficulty].tickGameMs; stepStruggle(w); }
       expect(eventsOfKind(w, 'suggestion'), difficulty).toHaveLength(count);
       expect(w.struggle.suggestions, difficulty).toBe(count);
-      expect(w.struggle.lastSuggestionAt, difficulty).toBe(2 * idleGameMs); // tracked on every level
+      expect(w.struggle.lastSuggestionAt, difficulty).toBe(2 * idle); // tracked on every level
     }
+  });
+
+  it("D-282: Insanity's 15-minute night keeps SYS-13's windows from before D-260 (90 s idle, 2 min souls, 3 min gap)", () => {
+    const REAL_S = 30_000;
+    expect(CONFIG.hard.struggle).toMatchObject({ idleGameMs: 90 * REAL_S, soulsWindowGameMs: 120 * REAL_S, gapGameMs: 180 * REAL_S, unlocks: true });
+    expect(CONFIG.hard.struggle.gapGameMs).toBe(2 * CONFIG.hard.struggle.idleGameMs); // still twice the idle one
   });
 
   it('nothing is unlocked after the run has ended', () => {
@@ -157,7 +164,7 @@ describe('SYS-13 sims', { timeout: WHOLE_RUN_TIMEOUT_MS }, () => {
       const r = runSim({ seed: 1, difficulty, library: FIXTURE_LIBRARY, maxRealMs: 3 * REAL_MIN, player: (_w, t) => (t % 2000 === 0 ? [{ type: 'DEF-03', path: '/srv/juice-shop' }, { type: 'DEF-01', query: 'ls -la /var/log/nginx' }] : []) });
       const suggestions = eventsOfKind(r.world, 'suggestion');
       expect(suggestions.length, difficulty).toBeGreaterThanOrEqual(1);
-      expect(suggestions[0], difficulty).toMatchObject({ n: 1, reason: 'idle', t: idleGameMs });
+      expect(suggestions[0], difficulty).toMatchObject({ n: 1, reason: 'idle', t: CONFIG[difficulty].struggle.idleGameMs }); // D-282: Insanity's window is 90 s
       expect(r.world.assess.lastRelevantActionAt, difficulty).toBe(0);
       expect(['C', 'D', 'F'], difficulty).toContain(r.world.assess.grades.detect); // three minutes unseen so far
     }

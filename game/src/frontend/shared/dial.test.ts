@@ -25,7 +25,7 @@ describe("the difficulty pick's lists (UI-02)", () => {
     expect(dialLines('hard')).toContain('Death rests 5–8 s between moves, and runs up to two at once');
     expect(dialLines('easy')).toContain('The shift lasts about 4 minutes'); // D-260: was 20
     expect(dialLines('medium')).toContain('The shift lasts about 3 minutes'); // D-260: was 11 (D-259), 16 before
-    expect(dialLines('hard')).toContain('The shift lasts about 2.5 minutes'); // D-260: was 9 (D-259), 13 before
+    expect(dialLines('hard')).toContain('The shift lasts about 15 minutes'); // D-282: Insanity's 15-minute night (2.5, D-260; 9, D-259; 13 before)
     for (const d of ['easy', 'medium', 'hard'] as const) expect(dialLines(d)).toContain(CONFIG[d].pausable ? 'You can pause' : 'No pausing');
   });
 
