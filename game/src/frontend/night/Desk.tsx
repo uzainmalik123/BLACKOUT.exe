@@ -8,10 +8,13 @@ import { explainLine } from '../../content/explanations';
 import { statusClass, type StatusClass } from '../../engine/detection';
 import { renderCombined } from '../../engine/replay';
 import type { AccessLine } from '../../engine/state';
+import { lineSigns, type Visitors } from '../../engine/visitors';
 import { SHOWN_LINES_MAX } from '../../rules/vocabulary';
 import { DIAL } from '../shared/dial';
 import type { Run } from './run';
+import { newLines, newLinesWords, shopperLine } from './logview';
 import { RowActions, type Act } from './Tools';
+import './guide.css';
 import { eventWords, clockAt } from './words';
 
 export interface Meters {
@@ -89,37 +92,64 @@ export function filterWords(f: LogFilter, text: string): string {
   return [f.ip && `ip ${f.ip.trim()}`, f.status && `status ${f.status}`, f.path && `path ${f.path.trim()}`, text.trim()].filter(Boolean).join(', ');
 }
 
+type LogTab = 'visitors' | 'access' | 'app';
+
 /**
  * `pin` (the drill's coach, D-274): an access line's index to keep shown and in view, outlined by the coach, even once
  * newer lines have pushed it out of the window's newest lines (KI-234).
+ *
+ * D-292..D-293: on Easy the window opens on the Visitors view (Medium has it beside the raw log, Insanity raw only);
+ * the log holds still while the pointer is over its lines or the player has scrolled up, with an "N new lines" pill;
+ * on Easy shoppers' ordinary lines are hidden until shown; on Easy and Medium suspicious lines are marked.
  */
 export function Logs({ run, tick, act, explain, pin }: { run: Run; tick: number; act: Act; explain: (line: string) => void; pin?: number | null }) {
   const dial = DIAL[run.difficulty];
-  const [tab, setTab] = useState<'access' | 'app'>('access');
+  // the drill's coach points at raw lines (D-274): a training run opens on the raw log, every line shown
+  const drill = !!run.engine.world.training;
+  const [tab, setTab] = useState<LogTab>(dial.visitors === 'first' && !drill ? 'visitors' : 'access');
   const [filter, setFilter] = useState('');
   const [by, setBy] = useState<LogFilter>(NO_FILTER);
   const [follow, setFollow] = useState(true);
+  const [shoppers, setShoppers] = useState(!dial.hideShoppers || drill);
+  // holding still (D-293): the pointer over the lines, or scrolled up from the bottom; the log's length when it began
+  const [hover, setHover] = useState(false);
+  const [away, setAway] = useState(false);
+  const [heldAt, setHeldAt] = useState<{ access: number; app: number } | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const w = run.engine.world;
+  const snapshot = () => ({ access: w.logs.access.length, app: w.logs.app.length });
+  const hold = () => setHeldAt((h) => h ?? snapshot());
+  const held = heldAt !== null;
+  // the coach's drill keeps its own pinned line in view; a pinned run never hides lines
+  const hideShoppers = !shoppers && tab === 'access' && !by.ip && pin == null;
+  const unusual = useMemo(() => new Set(hideShoppers ? run.engine.visitors(50).unusual.map((v) => v.ip) : []), [hideShoppers, tick]); // eslint-disable-line react-hooks/exhaustive-deps
+  const keepAccess = (l: AccessLine, f: string) => {
+    if (!passes(l, by)) return false;
+    if (hideShoppers && shopperLine(l, unusual)) return false;
+    return !f || renderCombined(w, l).toLowerCase().includes(f);
+  };
   const rows = useMemo(() => {
     const f = filter.trim().toLowerCase();
-    const out: Array<{ key: number; text: string; cls: string; ip?: string }> = [];
+    const out: Array<{ key: number; text: string; cls: string; ip?: string; signs?: string[] }> = [];
     if (tab === 'access') {
       const src = w.logs.access;
-      for (let i = src.length - 1; i >= Math.max(0, src.length - SCAN_LINES) && out.length < LOG_LINES; i--) {
+      const end = heldAt ? Math.min(heldAt.access, src.length) : src.length;
+      for (let i = end - 1; i >= Math.max(0, end - SCAN_LINES) && out.length < LOG_LINES; i--) {
         const l = src[i]!;
         if (!passes(l, by)) continue;
+        if (hideShoppers && shopperLine(l, unusual)) continue;
         const text = renderCombined(w, l);
         if (f && !text.toLowerCase().includes(f)) continue;
-        out.push({ key: i, text, cls: `s${statusClass(l.status)}`, ip: l.ip });
+        out.push({ key: i, text, cls: `s${statusClass(l.status)}`, ip: l.ip, signs: dial.highlight ? lineSigns(l) : undefined });
       }
       if (pin != null && src[pin] && !out.some((r) => r.key === pin)) {
         const l = src[pin]!;
-        out.push({ key: pin, text: renderCombined(w, l), cls: `s${statusClass(l.status)}`, ip: l.ip });
+        out.push({ key: pin, text: renderCombined(w, l), cls: `s${statusClass(l.status)}`, ip: l.ip, signs: dial.highlight ? lineSigns(l) : undefined });
       }
-    } else {
+    } else if (tab === 'app') {
       const src = w.logs.app;
-      for (let i = src.length - 1; i >= Math.max(0, src.length - SCAN_LINES) && out.length < LOG_LINES; i--) {
+      const end = heldAt ? Math.min(heldAt.app, src.length) : src.length;
+      for (let i = end - 1; i >= Math.max(0, end - SCAN_LINES) && out.length < LOG_LINES; i--) {
         const text = src[i]!.text;
         if (f && !text.toLowerCase().includes(f)) continue;
         out.push({ key: i, text, cls: /error|fail|denied|exception/i.test(text) ? 's5xx' : 's2xx' });
@@ -127,7 +157,15 @@ export function Logs({ run, tick, act, explain, pin }: { run: Run; tick: number;
     }
     return out.reverse();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tick, tab, filter, by, pin]);
+  }, [tick, tab, filter, by, pin, heldAt, hideShoppers, unusual]);
+  // while it holds, the lines that arrived since (with the same filters) wait behind the pill
+  const waiting = !heldAt
+    ? 0
+    : tab === 'access'
+      ? newLines(w.logs.access, heldAt.access, (l) => keepAccess(l, filter.trim().toLowerCase()))
+      : tab === 'app'
+        ? newLines(w.logs.app, heldAt.app, (l) => !filter.trim() || l.text.toLowerCase().includes(filter.trim().toLowerCase()))
+        : 0;
   useEffect(() => {
     const pinned = pin != null ? box.current?.querySelector<HTMLElement>('[data-coach="line"]') : null;
     if (pinned && box.current) {
@@ -136,13 +174,28 @@ export function Logs({ run, tick, act, explain, pin }: { run: Run; tick: number;
       const r = pinned.getBoundingClientRect();
       box.current.scrollTop += r.top - b.top - (b.height - r.height) / 2;
     }
-    else if (follow && box.current) box.current.scrollTop = box.current.scrollHeight;
-  }, [rows, follow, pin]);
+    else if (follow && !held && box.current) box.current.scrollTop = box.current.scrollHeight;
+  }, [rows, follow, pin, held]);
+  // the pointer gone, back at the bottom and following: the log flows again
+  const release = (h: boolean, a: boolean, f: boolean) => {
+    if (!h && !a && f) setHeldAt(null);
+  };
+  const catchUp = () => {
+    setHeldAt(snapshot());
+    setAway(false);
+    window.setTimeout(() => {
+      if (box.current) box.current.scrollTop = box.current.scrollHeight;
+    }, 0);
+  };
   const search = () => {
     const q = filterWords(tab === 'access' ? by : NO_FILTER, filter);
     if (!q) return;
     const shown = rows.map((r) => r.text);
     act({ type: 'DEF-01', query: `${tab} log: ${q}`, shown: shown.slice(-SHOWN_LINES_MAX), shownTotal: shown.length });
+  };
+  const showLines = (ip: string) => {
+    setBy({ ...NO_FILTER, ip });
+    setTab('access');
   };
   const field = (k: 'ip' | 'path', placeholder: string) => (
     <input
@@ -158,29 +211,45 @@ export function Logs({ run, tick, act, explain, pin }: { run: Run; tick: number;
       aria-label={`Filter by ${k === 'ip' ? 'address' : 'path'}`}
     />
   );
+  const tabs: LogTab[] = dial.visitors === 'off' ? ['access', 'app'] : ['visitors', 'access', 'app'];
+  const TAB_LABEL: Record<LogTab, string> = { visitors: 'visitors', access: dial.visitors === 'off' ? 'access.log' : 'raw access.log', app: 'app.log' };
   return (
     <div className="ns-logs">
       <div className="ns-tabs" role="tablist">
-        {(['access', 'app'] as const).map((t) => (
+        {tabs.map((t) => (
           <button key={t} type="button" role="tab" aria-selected={tab === t} className={tab === t ? 'is-on' : ''} onClick={() => setTab(t)}>
-            {t === 'access' ? 'access.log' : 'app.log'}
+            {TAB_LABEL[t]}
           </button>
         ))}
-        <input
-          className="ns-filter"
-          placeholder="filter… (Enter to search)"
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') search();
-            e.stopPropagation();
-          }}
-          aria-label="Filter the log"
-        />
-        <label className="ns-follow">
-          <input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} /> follow
-        </label>
+        {tab !== 'visitors' && (
+          <>
+            <input
+              className="ns-filter"
+              placeholder="filter… (Enter to search)"
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') search();
+                e.stopPropagation();
+              }}
+              aria-label="Filter the log"
+            />
+            <label className="ns-follow">
+              <input
+                type="checkbox"
+                checked={follow}
+                onChange={(e) => {
+                  setFollow(e.target.checked);
+                  if (!e.target.checked) hold();
+                  else release(hover, away, true);
+                }}
+              />{' '}
+              follow
+            </label>
+          </>
+        )}
       </div>
+      {tab === 'visitors' && <VisitorsView run={run} tick={tick} act={act} rowActions={dial.rowActions} onLines={showLines} />}
       {dial.investigate && tab === 'access' && (
         <div className="ns-tabs ns-logfilters">
           {field('ip', 'address')}
@@ -201,27 +270,122 @@ export function Logs({ run, tick, act, explain, pin }: { run: Run; tick: number;
               clear
             </button>
           )}
+          {dial.hideShoppers && (
+            <label className="ns-follow" title="Lines from visitors who are only shopping, with nothing unusual in them">
+              <input type="checkbox" checked={shoppers} onChange={(e) => setShoppers(e.target.checked)} /> show shoppers' lines
+            </label>
+          )}
         </div>
       )}
-      <div className="ns-loglines is-window" ref={box} onWheel={() => setFollow(false)}>
-        {rows.map((r) => (
-          <div key={r.key} className={`ns-logline ${r.cls}`} data-coach={tab === 'access' && r.key === pin ? 'line' : undefined} title={dial.explainOnHover ? explainLine(r.text).text : 'Ask Kiro to explain this line'} onClick={() => explain(r.text)}>
-            {dial.rowActions && r.ip && (
-              <>
-                <RowActions run={run} ip={r.ip} act={act} />{' '}
-              </>
-            )}
-            {dial.investigate && r.ip ? (
-              <button type="button" className="ns-ipbtn" title={`Show only ${r.ip}`} onClick={(e) => (e.stopPropagation(), setBy({ ...by, ip: r.ip! }))}>
-                {r.ip}
-              </button>
-            ) : null}
-            {dial.investigate && r.ip ? r.text.slice(r.ip.length) : r.text}
+      {tab !== 'visitors' && (
+        <div className="ns-logwrap">
+          <div
+            className="ns-loglines is-window"
+            ref={box}
+            onMouseEnter={() => {
+              setHover(true);
+              hold();
+            }}
+            onMouseLeave={() => {
+              setHover(false);
+              release(false, away, follow);
+            }}
+            onScroll={(e) => {
+              const el = e.currentTarget;
+              const up = el.scrollHeight - el.scrollTop - el.clientHeight > 24;
+              setAway(up);
+              if (up) hold();
+              else release(hover, false, follow);
+            }}
+          >
+            {rows.map((r) => {
+              const why = r.signs && r.signs.length ? `⚠ ${r.signs.join(' · ')}\n` : '';
+              return (
+                <div
+                  key={r.key}
+                  className={`ns-logline ${r.cls}${why ? ' is-suspect' : ''}`}
+                  data-coach={tab === 'access' && r.key === pin ? 'line' : undefined}
+                  title={why + (dial.explainOnHover ? explainLine(r.text).text : 'Ask Kiro to explain this line')}
+                  onClick={() => explain(r.text)}
+                >
+                  {dial.rowActions && r.ip && (
+                    <>
+                      <RowActions run={run} ip={r.ip} act={act} />{' '}
+                    </>
+                  )}
+                  {dial.investigate && r.ip ? (
+                    <button type="button" className="ns-ipbtn" title={`Show only ${r.ip}`} onClick={(e) => (e.stopPropagation(), setBy({ ...by, ip: r.ip! }))}>
+                      {r.ip}
+                    </button>
+                  ) : null}
+                  {dial.investigate && r.ip ? r.text.slice(r.ip.length) : r.text}
+                </div>
+              );
+            })}
+            {rows.length === 0 && <div className="ns-quiet">{filter || by.ip || by.status || by.path ? 'Nothing matches.' : hideShoppers ? 'Only shoppers so far.' : 'Quiet.'}</div>}
           </div>
-        ))}
-        {rows.length === 0 && <div className="ns-quiet">{filter || by.ip || by.status || by.path ? 'Nothing matches.' : 'Quiet.'}</div>}
-      </div>
+          {waiting > 0 && (
+            <button type="button" className="ns-newlines" onClick={catchUp}>
+              {newLinesWords(waiting)}
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
 
+/**
+ * The Visitors view (D-292): the last real minute's visitors from `engine.visitors()`, the unusual ones first with what
+ * they did in plain words, the shoppers folded into one row. It holds still while the pointer is over it, so a row
+ * never moves under the cursor.
+ */
+function VisitorsView({ run, tick, act, rowActions, onLines }: { run: Run; tick: number; act: Act; rowActions: boolean; onLines: (ip: string) => void }) {
+  const [still, setStill] = useState<Visitors | null>(null);
+  const [open, setOpen] = useState(false);
+  const live = useMemo(() => run.engine.visitors(), [run, tick]); // eslint-disable-line react-hooks/exhaustive-deps
+  const v = still ?? live;
+  return (
+    <div className="ns-loglines ns-visitors" onMouseEnter={() => setStill(live)} onMouseLeave={() => setStill(null)}>
+      <p className="ns-visitors-head">The last minute, by visitor{still ? ' · held still while you read' : ''}</p>
+      {v.unusual.length === 0 && <p className="ns-quiet">{v.shoppers.count ? 'Nobody unusual: only shoppers.' : 'Quiet.'}</p>}
+      <ul className="ns-visitorlist">
+        {v.unusual.map((u) => (
+          <li key={u.ip} className="ns-visitor is-unusual">
+            <div className="ns-visitor-top">
+              <b>{u.ip}</b>
+              <small>
+                {u.requests.toLocaleString('en-US')} request{u.requests === 1 ? '' : 's'}
+                {u.errors ? ` · ${u.errors.toLocaleString('en-US')} errors` : ''}
+              </small>
+              {rowActions && <RowActions run={run} ip={u.ip} act={act} />}
+              <span className="ns-rowacts">
+                <button type="button" className="ns-mini" onClick={() => onLines(u.ip)} title={`The raw lines from ${u.ip}`}>
+                  show their lines
+                </button>
+              </span>
+            </div>
+            <span className="ns-visitor-did">{u.words}</span>
+          </li>
+        ))}
+        {v.shoppers.count > 0 && (
+          <li className="ns-visitor is-shoppers">
+            <button type="button" className="ns-visitor-fold" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+              {open ? '▾' : '▸'} {v.shoppers.count} shopper{v.shoppers.count === 1 ? '' : 's'} browsing normally
+              <small> · {v.shoppers.requests.toLocaleString('en-US')} requests</small>
+            </button>
+            {open && (
+              <div className="ns-visitor-ips">
+                {v.shoppers.ips.map((ip) => (
+                  <button key={ip} type="button" className="ns-ipbtn" onClick={() => onLines(ip)} title={`The raw lines from ${ip}`}>
+                    {ip}
+                  </button>
+                ))}
+              </div>
+            )}
+          </li>
+        )}
+      </ul>
+    </div>
+  );
+}

@@ -38,9 +38,9 @@
 
 - **For:** the first impression, then picking a scenario and difficulty.
 - **Contains:** the title, **BLACKOUT.exe** (D-210; it comes from App's `TITLE` constant, so it stays one edit); the scenario (one for now: *the Juice Shop breach*, so the menu shows no list until there is a second, D-188); difficulty pick with one line each:
-  - **Easy:** never seen a server log. Kiro explains everything.
-  - **Medium:** you know your way around. Kiro hints when you're stuck.
-  - **Insanity** (id `hard`, D-282): everything at its worst, for a long night. Raw logs, Kiro stays quiet.
+  - **Easy** (guided, D-290): new to security? Kiro guides you, and the night pauses to explain.
+  - **Medium** (guided, D-290): some guidance, no pauses. Kiro hints when you're stuck.
+  - **Insanity** (id `hard`, D-282, D-296): for cybersecurity experts: everything at its worst, for a long night. Raw logs, no guidance. Picking it opens a warning with confirm and back (D-296).
 - **Under each difficulty, what it switches on (D-234):** a short list in plain words, generated from `game/src/engine/config.ts` (`CONFIG[level]`) and §0's table, never typed by hand, so the menu can't promise what the level doesn't do. One list per level, for example:
   - the help: buttons for every investigation (Easy, Medium), autocomplete (Easy), Kiro's hints and "apply it" (Easy; Medium hints when stuck), highlighted log lines with explanations (Easy; Medium without the explanations), pausing (`pausable`, Easy only);
   - the calm before the first sign of trouble (`firstMoveDelayRealMs`, SYS-22, D-252: Easy 8–10 s, Medium 6–9 s, Hard 5–8 s);

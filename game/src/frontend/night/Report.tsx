@@ -12,7 +12,7 @@ import type { Difficulty } from '../../rules/vocabulary';
 import { isMasterMuted, onMasterMute, setMasterMuted } from '../shared/audio';
 import { KiroCanvas } from '../shared/KiroCanvas';
 import { deathPortrait } from '../shared/reaper';
-import { DIFFICULTY_LABEL } from '../screen2-menu/menu';
+import { DIFFICULTY_LABEL, insanityWarning } from '../screen2-menu/menu';
 import { parseMarkdown, type Block, type Inline } from '../screen3-briefing/markdown';
 import { PHASE_NAMES, aftermathOf, type Aftermath, type Grade, type Phase } from './aftermath';
 import { ENDINGS, kiroMood, kiroVerdict } from './judge';
@@ -772,7 +772,7 @@ export function ReportWall({ run, onAgain, onMenu, say }: { run: Run; onAgain: (
         </nav>
         <nav aria-label="Next">
           <span className="rp-again">
-            <select value={level} onChange={(e) => setLevel(e.target.value as Difficulty)} aria-label="Difficulty for the next night">
+            <select value={level} onChange={(e) => setLevel(e.target.value as Difficulty)} aria-label="Difficulty for the next night" title={level === 'hard' ? insanityWarning() : undefined}>
               {(['easy', 'medium', 'hard'] as const).map((d) => (
                 <option key={d} value={d}>
                   {DIFFICULTY_LABEL[d]}
