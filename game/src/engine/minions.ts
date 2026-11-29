@@ -105,8 +105,10 @@ export function stepWaves(world: World, library: RecordingLibrary): void {
   const { periodGameMs, alongsideDeath } = CONFIG[world.difficulty].minions;
   for (const id of MINION_IDS) {
     if (now < world.nextWaveAt[id]) continue;
-    if (minionClosed(world, id)) {
+    const by = closedBy(world, id);
+    if (by) {
       world.nextWaveAt[id] += periodGameMs[id];
+      if (CONFIG[world.difficulty].returns) emit(world, { kind: 'wave-turned-away', minion: id, by }); // D-283: on Insanity they keep coming all night; the fix holds
       continue;
     }
     // D-41: one wave at a time, and on Easy never alongside a Death move: a wave that falls due waits.

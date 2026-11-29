@@ -39,6 +39,10 @@ export type GameEventBody =
   | { kind: 'patch-applied'; patch: Patch }
   | { kind: 'banished' }
   | { kind: 'return'; through: Foothold }
+  | { kind: 'retreated'; round: number } // D-283 (Insanity): every route closed: he withdraws (no ending); `round` is the incursion that ended
+  | { kind: 'death-back'; round: number; through?: Foothold } // D-283 (Insanity): he is back after his pause, a new incursion (`round`), through a foothold left if any
+  | { kind: 'wave-turned-away'; minion: MinionId; by: ActionId } // D-283 (Insanity): a wave fell due while its fix stands: the fix held, no wave
+  | { kind: 'tap-probed'; tap: TapId } // D-283 (Insanity): a scraper came back to a tap its block shuts: one 403, no drip
   | { kind: 'ending'; ending: Ending; souls: number; heartbeat: number };
 
 export type GameEvent = { t: number; id: number } & GameEventBody;

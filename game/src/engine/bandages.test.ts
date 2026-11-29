@@ -173,9 +173,16 @@ describe('the WAF-only player on every level (D-231, SYS-23)', { timeout: WHOLE_
       expect(eventsOfKind(wafOnly, 'banished')).toEqual([]);
       expect(wafOnly.ending).toBe('souls-lost');
       const patched = run(true);
-      expect(patched.ending).toBe('banished');
       const applied = eventsOfKind(patched, 'patch-applied')[0]!;
-      expect(eventsOfKind(patched, 'souls-stolen').filter((e) => e.t > applied.t + REAL_S)).toEqual([]); // nothing after the patch lands
+      if (level === 'hard') { // D-283: on Insanity banishment is a retreat; he comes back and the patch keeps the door shut
+        expect(eventsOfKind(patched, 'banished')).toEqual([]);
+        expect(eventsOfKind(patched, 'retreated').length).toBeGreaterThan(0);
+        expect(eventsOfKind(patched, 'death-back').length).toBeGreaterThan(0);
+        expect(eventsOfKind(patched, 'souls-stolen').filter((e) => e.by === 'ATK-08' && e.t > applied.t + REAL_S)).toEqual([]);
+      } else {
+        expect(patched.ending).toBe('banished');
+        expect(eventsOfKind(patched, 'souls-stolen').filter((e) => e.t > applied.t + REAL_S)).toEqual([]); // nothing after the patch lands
+      }
     });
   }
 });

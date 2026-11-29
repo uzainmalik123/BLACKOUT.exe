@@ -56,6 +56,7 @@ export interface EngineConfig {
     dripFraction: number; // D-42: each drip takes this share of the total souls (rounded, at least 1)
   };
   assess: { everyGameMs: number }; // SYS-21 (D-114): the assessor refreshes its snapshot this often (and at once on an action or the ending)
+  returns?: { pauseGameMs: { min: number; max: number } }; // D-283: Insanity only: banishment is a retreat, and the return no ending; he comes back after this seeded pause, through another door, until the shift ends. Waves and taps keep arriving all night too
   shiftGameMs: number; // D-118: the shift ends here (Easy ~4, Medium ~3 real min, D-260; Hard, Insanity, 15, D-282); the judge then picks a handover verdict
   decision: { windowGameMs: number; dip: number }; // SYS-25 (D-261): how long an alert waits for a decision, and the heartbeat it costs when it waits in vain
   notification: { windowGameMs: number }; // SYS-14 (D-112): the breach-notification window after confirmation, GDPR's 72 h compressed to the run length
@@ -156,9 +157,10 @@ export const CONFIG: Readonly<Record<Difficulty, EngineConfig>> = {
     firstMoveDelayRealMs: { min: 5_000, max: 8_000 }, // D-252: was 15-25 s
     pinnedVariants: { 'ATK-08': { normal: ['f', 'g'], tippedOff: ['f', 'g'] } },
     shiftGameMs: 15 * 60 * REAL_S, // D-282: Insanity's 15-minute night (was 2.5, D-260; 9, D-259; 13 before)
-    // D-282: the notification window stays Medium's 90 game minutes (3 real min): measured Insanity nights end in 3-7 real min, so a longer one would never run out
+    // D-282: the notification window stays Medium's 90 game minutes (3 real min)
     struggle: { ...MEDIUM.struggle, idleGameMs: 90 * REAL_S, soulsWindowGameMs: 120 * REAL_S, gapGameMs: 180 * REAL_S }, // D-282: SYS-13's windows before D-260 compressed them
     decision: { windowGameMs: 10 * REAL_S, dip: 4 }, // D-261
     taps: { ...MEDIUM.taps, everyGameMs: { min: 120 * REAL_S, max: 180 * REAL_S } },
+    returns: { pauseGameMs: { min: 30 * REAL_S, max: 45 * REAL_S } }, // D-283 (tune): he retreats, then comes back 30-45 real s later
   },
 };
