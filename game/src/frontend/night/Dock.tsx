@@ -13,12 +13,14 @@ export interface DockProps {
   lit: ReadonlySet<ToolId>;
   /** The change freeze is on: change consoles carry a lock (SYS-22). */
   frozen: boolean;
+  /** A lit entry's hover line: the gate it defends, in plain words (D-291). */
+  hints?: Partial<Record<ToolId, string>>;
   /** The whole dock is lit (the tutorial's "dock" step). */
   glow?: boolean;
   onPick: (id: ToolId) => void;
 }
 
-export function Dock({ tools, open, lit, frozen, glow, onPick }: DockProps) {
+export function Dock({ tools, open, lit, frozen, glow, hints, onPick }: DockProps) {
   return (
     <nav className={`pl-dock${glow ? ' is-lit' : ''}`} aria-label="Tools" data-coach="dock">
       {DOCK_GROUPS.map((g) => {
@@ -33,7 +35,7 @@ export function Dock({ tools, open, lit, frozen, glow, onPick }: DockProps) {
                 type="button"
                 className={`pl-dock-item${open.has(t.id) ? ' is-open' : ''}${lit.has(t.id) ? ' is-lit' : ''}`}
                 aria-pressed={open.has(t.id)}
-                title={frozen && t.change ? `${t.label} (locked: no incident declared)` : t.label}
+                title={frozen && t.change ? `${t.label} (locked: no incident declared)` : hints?.[t.id] ? `${t.label}: ${hints[t.id]}` : t.label}
                 data-coach={`dock:${t.id}`}
                 onClick={() => onPick(t.id)}
               >

@@ -18,14 +18,15 @@ import { ConsolePanel, type ConsoleId } from './Consoles';
 import { Feed, Logs, metersOf, type Meters, type Toast } from './Desk';
 import { Coach } from './Coach';
 import { Dock, FloatWindow } from './Dock';
-import { Battle, battleOf, type FxKind, type GateId } from './battle';
+import { Battle, battleOf, gateAt, type FxKind, type GateId } from './battle';
+import { firstAlertCard, gateHover, gateTitle } from './firstAlert';
 import { anomalies, danger as dangerOf, kiroMood, whatKiroSees } from './judge';
 import { KiroPanel, type KiroLine } from './KiroPanel';
 import { OUTCOME_KIRO, OUTCOME_WORDS, READS, liveAttacks, outcomeOf, type Outcome, type Pending } from './results';
 import { readingsOf, type Run } from './run';
 import { countdownOf, countdownWords, URGENT_S } from './countdown';
 import { STAGE_NAMES, commandFor, forLevel, situationOf, tokens, type Step, type TargetKind } from './situations';
-import { AddressFlags, AlertsTool, CheatSheet, Freeze, TrafficTool, UploadsTool, type Act } from './Tools';
+import { AddressFlags, AlertsTool, CheatSheet, Freeze, GateName, TrafficTool, UploadsTool, type Act } from './Tools';
 import { TOOL_BY_ID, closeTool, dockFor, focusTool, isOpen, moveTool, openTool, resizeTool, toggleTool, type ToolId, type Wins } from './windows';
 import { NOW_WORDS, battleGate, freezeReason, gateConsole, gateSentence, shiftLeft } from './words';
 import { CONFIG } from '../../engine/config';
@@ -38,6 +39,8 @@ export interface Volumes {
   heart: number;
   voices: number;
   effects: number;
+  /** The background music (D-301). */
+  music: number;
 }
 
 export type Sfx = 'shield' | 'gate' | 'key' | 'evidence' | 'breach' | 'recover';
@@ -55,6 +58,8 @@ export interface PlayProps {
   addKiro: (l: Omit<KiroLine, 'id'>) => void;
   say: (text: string) => void;
   sfx: (k: Sfx) => void;
+  /** A command that failed buzzes (D-303). */
+  ui?: (k: 'error') => void;
   onResult: (ok: boolean, text: string, before: Meters) => void;
   toasts: Toast[];
   /** The dock's windows (UI-11): kept by the night shift so Escape closes the top one. */
@@ -142,6 +147,7 @@ export function Play({ toasts, ...p }: PlayProps) {
     if (!c || !g) return;
     const battle = new Battle();
     battle.hideDeath = !!run.engine.world.training; // the drill is the shop's own security team, never Death (D-275)
+    battle.gateWords = DIAL[run.difficulty].gateWords; // each entrance's plain line under its name (D-291)
     // the browser checks read Death's presence from here (development only: the production build drops it)
     if (import.meta.env.DEV) (window as unknown as { __battle?: Battle }).__battle = battle;
     const reduce = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -247,6 +253,7 @@ export function Play({ toasts, ...p }: PlayProps) {
       const entry = { id: id.current++, cmd: line, out: r.output, err: !!r.exitCode, note };
       if (r.clear) setLog([]);
       else setLog((l) => [...l.slice(-40), entry]);
+      if (entry.err) p.ui?.('error');
       if (note) {
         setEvidence(entry);
         setFull(false);
@@ -328,7 +335,31 @@ export function Play({ toasts, ...p }: PlayProps) {
 
   // the opening's tutorial left Kiro's column (D-273): the training shift is offered when a shift starts
   const lit = new Set<ToolId>();
-  if (gate && dial.gateSentence) lit.add(gateConsole(gate));
+  const hints: Partial<Record<ToolId, string>> = {};
+  if (gate && dial.gateSentence) {
+    lit.add(gateConsole(gate));
+    const line = gateHover(gate, run.difficulty);
+    if (line) hints[gateConsole(gate)] = `the defences for ${gateTitle(gate)} (${line.slice(line.indexOf(': ') + 2)})`;
+  }
+
+  // D-295: the first alert explained, once a shift; on Easy the night pauses while it shows, on Medium it doesn't
+  const card = firstAlertCard(w, run.difficulty);
+  const [cardDone, setCardDone] = useState<number | null>(null);
+  const cardOpen = !!card && cardDone !== card.alert && p.on && (card.pause || w.alerts[0]?.closedAt === undefined);
+  const pausedForCard = useRef(false);
+  useEffect(() => {
+    if (cardOpen && card?.pause && !p.paused && !pausedForCard.current) {
+      pausedForCard.current = true;
+      p.onPause();
+    }
+  }, [cardOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+  const closeCard = () => {
+    if (!card) return;
+    setCardDone(card.alert);
+    if (pausedForCard.current && p.paused) p.onPause();
+  };
+  // the battlefield's hover line: the entrance under the pointer (D-291)
+  const [fieldTitle, setFieldTitle] = useState<string | undefined>(undefined);
 
   // the terminal takes the keyboard only when the player opens it (T, its button, a click in it, Kiro's insert): opened
   // by the level it leaves 1, 2 and 3 to the actions (D-258, KI-251)
@@ -513,7 +544,7 @@ export function Play({ toasts, ...p }: PlayProps) {
 
   return (
     <div className={`pl-root has-dock${p.on ? '' : ' is-off'}`}>
-      <Dock tools={dockFor(run.difficulty)} open={new Set(wins.open.map((x) => x.id))} lit={lit} frozen={!!frozen} onPick={pick} />
+      <Dock tools={dockFor(run.difficulty)} open={new Set(wins.open.map((x) => x.id))} lit={lit} hints={hints} frozen={!!frozen} onPick={pick} />
       <header className="pl-top" data-coach="meters">
         <div className={`pl-meter heart${hb < 35 ? ' is-low' : ''}`} title="The business's health: customers being served">
           <span>🫀 Heartbeat</span>
@@ -542,7 +573,20 @@ export function Play({ toasts, ...p }: PlayProps) {
         <div className="pl-threat">
           <span>Death</span>
           <strong>{stage ? `Stage ${stage} · ${STAGE_NAMES[stage as 1]}` : 'Watching'}</strong>
-          <em>{situation.key === 'quiet' ? 'no attack seen' : gate ? `attacking: the ${gate}` : 'attack under way'}</em>
+          <em>
+            {situation.key === 'quiet' ? (
+              'no attack seen'
+            ) : gate ? (
+              <>
+                attacking:{' '}
+                <GateName gate={gate} level={run.difficulty}>
+                  the {gate}
+                </GateName>
+              </>
+            ) : (
+              'attack under way'
+            )}
+          </em>
           {keyStolen && <em className="pl-keychip">he holds an admin key</em>}
         </div>
         )}
@@ -579,11 +623,33 @@ export function Play({ toasts, ...p }: PlayProps) {
             {p.taunt ? <q className="pl-taunt">{p.taunt}</q> : frozen && <em>🔒 change freeze: no incident declared</em>}
           </p>
           <div className="pl-field">
-            <canvas ref={canvas} className="pl-battle" aria-label="The battlefield: the shop, its seven entrances, Death" />
+            <canvas
+              ref={canvas}
+              className="pl-battle"
+              aria-label="The battlefield: the shop, its seven entrances, Death"
+              title={fieldTitle}
+              onMouseMove={(e) => {
+                if (!dial.gateWords) return;
+                const r = e.currentTarget.getBoundingClientRect();
+                const g = gateAt(r.width, r.height, e.clientX - r.left, e.clientY - r.top);
+                const line = g ? gateHover(g.gate, run.difficulty) : undefined;
+                if (line !== fieldTitle) setFieldTitle(line);
+              }}
+            />
             <div className={`pl-alert${situation.key === 'quiet' ? ' is-quiet' : ''}`} key={situation.key}>
-              <b>{situation.key === 'quiet' ? 'ALL QUIET' : situation.route ? `ALERT · ${situation.route}` : 'ALERT'}</b>
+              {situation.key !== 'quiet' && situation.gate ? (
+                <GateName gate={situation.gate} level={run.difficulty}>
+                  <b>{situation.route ? `ALERT · ${situation.route}` : 'ALERT'}</b>
+                </GateName>
+              ) : (
+                <b>{situation.key === 'quiet' ? 'ALL QUIET' : situation.route ? `ALERT · ${situation.route}` : 'ALERT'}</b>
+              )}
               <span>{situation.alert}</span>
-              {gate && <em className="pl-gate">{gateSentence(gate)}</em>}
+              {gate && (
+                <GateName gate={gate} level={run.difficulty}>
+                  <em className="pl-gate">{gateSentence(gate)}</em>
+                </GateName>
+              )}
             </div>
             {result && (
               <div key={result.id} className={`pl-result ${GOOD.has(result.outcome) ? 'is-good' : result.outcome === 'applied' ? 'is-neutral' : 'is-bad'}`} role="status">
@@ -669,6 +735,27 @@ export function Play({ toasts, ...p }: PlayProps) {
         })}
       </Freeze.Provider>
 
+      {/* D-295: over the desk and its windows, under the drill's coach */}
+      {cardOpen && card && (
+        <section className="pl-first" role="dialog" aria-label={card.title}>
+          <h3>{card.title}</h3>
+          <p className="pl-first-what">{card.what}</p>
+          {card.gate && <p className="pl-first-gate">{card.gate}</p>}
+          <ul>
+            {card.look.map((l) => (
+              <li key={l}>{l}</li>
+            ))}
+          </ul>
+          <p>{card.defence}</p>
+          <footer>
+            <small>{card.pause ? 'The night is paused while you read.' : 'The night keeps running.'}</small>
+            <button type="button" onClick={closeCard} autoFocus>
+              Got it
+            </button>
+          </footer>
+        </section>
+      )}
+
       {drill && <Coach run={run} view={drill} open={new Set(wins.open.map((x) => x.id))} onHold={p.onHold} onPin={setPin} />}
 
       <div className="pl-toasts" aria-live="polite">
@@ -744,6 +831,7 @@ function SoundPanel({ volumes, set, muted, setMuted }: { volumes: Volumes; set: 
       {row('heart', 'Heartbeat')}
       {row('voices', 'Voices')}
       {row('effects', 'Effects')}
+      {row('music', 'Music')}
       <button type="button" onClick={() => setMuted(!muted)}>
         {muted ? 'Unmute all' : 'Mute all'}
       </button>

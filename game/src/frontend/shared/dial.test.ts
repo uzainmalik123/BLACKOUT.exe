@@ -48,3 +48,19 @@ describe("the difficulty pick's lists (UI-02)", () => {
     expect(SAME_AT_EVERY_LEVEL).toMatch(/attacks.*consequences.*verdict/);
   });
 });
+
+describe('the first minute (D-290..D-296)', () => {
+  it('Easy and Medium are guided, Insanity is raw', () => {
+    expect(DIAL.easy).toMatchObject({ gateWords: true, visitors: 'first', hideShoppers: true, highlight: true, talkerBars: true, firstAlert: 'pause' });
+    expect(DIAL.medium).toMatchObject({ gateWords: true, visitors: 'beside', hideShoppers: false, highlight: true, talkerBars: true, firstAlert: 'card' });
+    expect(DIAL.hard).toMatchObject({ gateWords: false, visitors: 'off', hideShoppers: false, highlight: false, talkerBars: false, firstAlert: 'off' });
+  });
+
+  it("the lists say so, and Easy's pause is a pause the level really has", () => {
+    expect(dialLines('easy')).toContain('The first attack explained, with the night paused');
+    expect(CONFIG.easy.pausable).toBe(true);
+    expect(dialLines('medium')).toContain('The first attack explained');
+    expect(dialLines('hard')).toContain('Raw logs only, no guidance');
+    expect(dialLines('hard').join(' ')).not.toMatch(/explained|plain words|marked/);
+  });
+});

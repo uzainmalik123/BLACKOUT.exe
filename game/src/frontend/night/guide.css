@@ -1,0 +1,213 @@
+/* The first minute for newcomers (D-290..D-295): the visitors view, the log that holds still, the suspicious-line
+   mark, the talkers as bars, the gates' hover lines and the first alert's card. Layout only, in the screens' own
+   colours (--cyan, --amber, --crimson, --bone) and fonts (--mono, --caps); nothing new to look at. */
+
+/* ---- the log that holds still (D-293) */
+.ns-logwrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.ns-newlines {
+  position: absolute;
+  left: 50%;
+  bottom: 8px;
+  transform: translateX(-50%);
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 1px;
+  padding: 3px 12px;
+  color: #001014;
+  background: var(--cyan);
+  border: 0;
+  border-radius: 999px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+  cursor: pointer;
+}
+/* a suspicious line: a rule in the log's own red on its left, its reason on hover */
+.ns-logline.is-suspect {
+  box-shadow: inset 3px 0 0 #ff6e80;
+  padding-left: 7px;
+  background: rgba(255, 42, 74, 0.06);
+}
+
+/* ---- the visitors view (D-292) */
+.ns-visitors {
+  font-family: var(--mono);
+}
+.ns-visitors-head {
+  margin: 2px 0 6px;
+  font-size: 10px;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: rgba(191, 234, 255, 0.5);
+}
+.ns-visitorlist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.ns-visitor {
+  display: grid;
+  gap: 3px;
+  padding: 6px 8px;
+  border-left: 3px solid rgba(70, 232, 255, 0.25);
+  background: rgba(70, 232, 255, 0.04);
+}
+.ns-visitor.is-unusual {
+  border-left-color: #ff6e80;
+  background: rgba(255, 42, 74, 0.07);
+}
+.ns-visitor-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+.ns-visitor-top b {
+  color: #e8f7ff;
+  font-weight: normal;
+}
+.ns-visitor-top small {
+  color: rgba(191, 234, 255, 0.55);
+}
+.ns-visitor-did {
+  color: var(--bone, #ece5d3);
+  line-height: 1.4;
+}
+.ns-visitor-fold {
+  font: inherit;
+  text-align: left;
+  padding: 0;
+  color: #9fd8c0;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.ns-visitor-fold small {
+  color: rgba(191, 234, 255, 0.5);
+}
+.ns-visitor-ips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding-top: 4px;
+  color: rgba(191, 234, 255, 0.7);
+}
+
+/* ---- the top talkers as bars (D-294); the figure keeps its height (the chart under it shrinks, not the bars) */
+.ns-rate.ns-barsfig {
+  min-height: auto;
+  flex: none;
+}
+.ns-bars {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 5px;
+  font-size: 0.92em;
+}
+.ns-bars li {
+  display: grid;
+  grid-template-columns: minmax(8.5em, auto) 1fr auto;
+  align-items: center;
+  gap: 2px 8px;
+}
+.ns-bar {
+  position: relative;
+  height: 12px;
+  background: rgba(70, 232, 255, 0.06);
+}
+.ns-bar i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: rgba(70, 232, 255, 0.55);
+}
+.ns-bar i b {
+  position: absolute;
+  inset: 0 0 0 auto;
+  background: #ff6e80;
+}
+.ns-bars small {
+  color: rgba(191, 234, 255, 0.6);
+  white-space: nowrap;
+}
+.ns-bars .ns-rowacts {
+  grid-column: 2 / -1;
+}
+
+/* ---- a gate's name with its plain line on hover (D-291) */
+.ns-gatename {
+  text-decoration: underline dotted;
+  text-decoration-color: currentColor;
+  text-underline-offset: 3px;
+  cursor: help;
+}
+
+/* ---- the first alert's card (D-295): over the desk and its windows (under the drill's coach), in the alert's colours */
+.pl-first {
+  position: fixed;
+  left: 50%;
+  top: 48%;
+  transform: translate(-50%, -50%);
+  z-index: 8000;
+  width: min(560px, 86%);
+  display: grid;
+  gap: 8px;
+  padding: 16px 20px;
+  color: #ffe9ec;
+  background: linear-gradient(160deg, rgba(60, 4, 14, 0.96), rgba(14, 4, 8, 0.96));
+  border: 1px solid rgba(255, 60, 80, 0.55);
+  border-radius: 8px;
+  box-shadow: 0 0 40px rgba(255, 42, 74, 0.25), 0 20px 60px rgba(0, 0, 0, 0.6);
+  font-size: 15px;
+  line-height: 1.45;
+}
+.pl-first h3 {
+  margin: 0;
+  font-family: var(--caps);
+  font-size: 18px;
+  letter-spacing: 2px;
+  color: #fff;
+}
+.pl-first p {
+  margin: 0;
+}
+.pl-first .pl-first-what {
+  font-size: 17px;
+  color: #fff;
+}
+.pl-first .pl-first-gate {
+  color: var(--amber);
+}
+.pl-first ul {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+}
+.pl-first small {
+  color: rgba(255, 233, 236, 0.6);
+}
+.pl-first footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.pl-first button {
+  font-family: var(--mono);
+  font-size: 13px;
+  letter-spacing: 1px;
+  padding: 6px 16px;
+  color: #001014;
+  background: var(--cyan);
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+}

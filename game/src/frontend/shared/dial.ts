@@ -22,12 +22,24 @@ export interface Dial {
   terminalAtStart: boolean;
   /** Alerts add the gate sentence and light that gate's console on the dock (D-235). */
   gateSentence: boolean;
+  /** Each gate's one-line plain label on the battlefield and on hover wherever it is named (D-291). */
+  gateWords: boolean;
+  /** The Logs window's Visitors view (D-292): the default view, one click beside the raw log, or not there. */
+  visitors: 'first' | 'beside' | 'off';
+  /** Shoppers' ordinary lines hidden in the log until the player shows them (D-293). */
+  hideShoppers: boolean;
+  /** Suspicious lines marked in the log, with their reason (D-293, SYS-08, KI-211). */
+  highlight: boolean;
+  /** The top talkers drawn as bars (D-294); otherwise the table. */
+  talkerBars: boolean;
+  /** The first alert's card (D-295): with the night paused, without the pause, or none. */
+  firstAlert: 'pause' | 'card' | 'off';
 }
 
 export const DIAL: Readonly<Record<Difficulty, Dial>> = {
-  easy: { investigate: true, rowActions: true, autocomplete: true, kiroApply: true, explainOnHover: true, kiro: 'always', terminalAtStart: false, gateSentence: true },
-  medium: { investigate: true, rowActions: true, autocomplete: false, kiroApply: false, explainOnHover: false, kiro: 'stuck', terminalAtStart: true, gateSentence: false },
-  hard: { investigate: false, rowActions: false, autocomplete: false, kiroApply: false, explainOnHover: false, kiro: 'asked', terminalAtStart: true, gateSentence: false },
+  easy: { investigate: true, rowActions: true, autocomplete: true, kiroApply: true, explainOnHover: true, kiro: 'always', terminalAtStart: false, gateSentence: true, gateWords: true, visitors: 'first', hideShoppers: true, highlight: true, talkerBars: true, firstAlert: 'pause' },
+  medium: { investigate: true, rowActions: true, autocomplete: false, kiroApply: false, explainOnHover: false, kiro: 'stuck', terminalAtStart: true, gateSentence: false, gateWords: true, visitors: 'beside', hideShoppers: false, highlight: true, talkerBars: true, firstAlert: 'card' },
+  hard: { investigate: false, rowActions: false, autocomplete: false, kiroApply: false, explainOnHover: false, kiro: 'asked', terminalAtStart: true, gateSentence: false, gateWords: false, visitors: 'off', hideShoppers: false, highlight: false, talkerBars: false, firstAlert: 'off' },
 };
 
 /** The line above the three lists (D-234): what no level changes. */
@@ -47,6 +59,12 @@ export function dialLines(d: Difficulty): string[] {
   if (dial.autocomplete) out.push('Tab completes your commands');
   if (dial.explainOnHover) out.push('Hover a log line for a plain-words explanation');
   if (dial.gateSentence) out.push('Alerts say which gate is under attack');
+  // D-290..D-295: Easy and Medium are guided; Insanity is raw
+  if (dial.visitors === 'first') out.push('The log read for you: visitors in plain words, every gate explained');
+  else if (dial.visitors === 'beside') out.push('Visitors in plain words beside the raw log, every gate explained');
+  else out.push('Raw logs only, no guidance');
+  if (dial.highlight) out.push('Suspicious log lines marked, with the reason');
+  if (dial.firstAlert !== 'off') out.push(dial.firstAlert === 'pause' ? 'The first attack explained, with the night paused' : 'The first attack explained');
   out.push(dial.kiro === 'always' ? (dial.kiroApply ? 'Kiro explains, suggests, and runs her drafts for you' : 'Kiro explains and suggests') : dial.kiro === 'stuck' ? 'Kiro hints when you’re stuck' : 'Kiro stays quiet unless asked');
   out.push(c.pausable ? 'You can pause' : 'No pausing');
   out.push(`The calm before the first sign of trouble: ${range(c.firstMoveDelayRealMs.min / 1000, c.firstMoveDelayRealMs.max / 1000)} s`);
