@@ -11,7 +11,9 @@ import {
   DIFFICULTIES,
   DIFFICULTY_LABEL,
   activate,
+  answerWarning,
   initialMenu,
+  insanityWarning,
   pick,
   select,
   step,
@@ -158,7 +160,7 @@ export function MenuScreen({ title, initialDifficulty = 'medium', onStart, onBac
 
       <h1 className="ms-sr">{title}</h1>
 
-      <nav className="ms-menu" aria-label="Main menu" inert={leaving !== null}>
+      <nav className="ms-menu" aria-label="Main menu" inert={leaving !== null || !!menu.warning}>
         {/* the three rows, each the same height (equal distances), the gold rail strung through their diamonds */}
         <div className="ms-rows">
           <span className="ms-rail" aria-hidden="true" />
@@ -199,6 +201,28 @@ export function MenuScreen({ title, initialDifficulty = 'medium', onStart, onBac
           </ul>
         </div>
       </nav>
+
+      {/* D-296: picking Insanity asks first; Enter confirms, Escape goes back to the level it was */}
+      {menu.warning && (
+        <div className="ms-warn" role="alertdialog" aria-modal="true" aria-labelledby="ms-warn-title" aria-describedby="ms-warn-text">
+          <div className="ms-warn-box">
+            <h2 id="ms-warn-title" className="ms-warn-title">
+              {DIFFICULTY_LABEL.hard}
+            </h2>
+            <p id="ms-warn-text" className="ms-warn-text">
+              {insanityWarning()}
+            </p>
+            <div className="ms-warn-actions">
+              <button type="button" className="ms-level on" autoFocus onClick={() => apply(answerWarning(live.current.menu, true))}>
+                I can handle it
+              </button>
+              <button type="button" className="ms-level" onClick={() => apply(answerWarning(live.current.menu, false))}>
+                Back
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
