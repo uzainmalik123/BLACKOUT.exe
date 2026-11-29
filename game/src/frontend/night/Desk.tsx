@@ -359,9 +359,11 @@ function VisitorsView({ run, tick, act, rowActions, onLines }: { run: Run; tick:
                 {u.errors ? ` · ${u.errors.toLocaleString('en-US')} errors` : ''}
               </small>
               {rowActions && <RowActions run={run} ip={u.ip} act={act} />}
-              <button type="button" className="ns-mini" onClick={() => onLines(u.ip)} title={`The raw lines from ${u.ip}`}>
-                show their lines
-              </button>
+              <span className="ns-rowacts">
+                <button type="button" className="ns-mini" onClick={() => onLines(u.ip)} title={`The raw lines from ${u.ip}`}>
+                  show their lines
+                </button>
+              </span>
             </div>
             <span className="ns-visitor-did">{u.words}</span>
           </li>

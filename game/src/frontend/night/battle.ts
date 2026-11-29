@@ -623,11 +623,13 @@ function gate(g: G, x: number, y: number, s: number, state: GateState, label: st
   g.textAlign = 'center';
   g.fillText(label.toUpperCase(), 0, s * 1.45);
   if (words) {
-    // D-291: what the entrance is, in plain words, small and dim under its name
-    const size = Math.max(9, s * 0.25);
+    // D-291: what the entrance is, in plain words, small and dim beside it, on the open side of the arc (the entrances
+    // stand close above one another, so under the name it would cross the next arch)
+    const size = Math.max(10, s * 0.27);
     g.font = `${size}px "Share Tech Mono", monospace`;
-    g.fillStyle = 'rgba(200, 220, 235, 0.62)';
-    g.fillText(words, 0, s * 1.45 + size * 1.35);
+    g.fillStyle = 'rgba(200, 220, 235, 0.7)';
+    g.textAlign = 'left';
+    g.fillText(words, s * 0.95, s * 0.15);
   }
   g.restore();
 }
@@ -641,7 +643,7 @@ export function gateAt(w: number, h: number, x: number, y: number): GateDef | nu
   for (const gd of GATES) {
     const p = L.gates.get(gd.id)!;
     // the arch and its name below it
-    if (Math.abs(x - p.x) > s * 1.6 || y < p.y - s * 1.1 || y > p.y + s * 2.3) continue;
+    if (x < p.x - s * 1.6 || x > p.x + s * 9 || y < p.y - s * 1.1 || y > p.y + s * 1.8) continue; // the arch, its name, its words
     const d = Math.hypot(x - p.x, y - p.y);
     if (d < bestD) {
       bestD = d;

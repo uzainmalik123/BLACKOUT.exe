@@ -117,7 +117,7 @@ export function TrafficTool({ run, act }: { run: Run; tick: number; act: Act }) 
     <div className="ns-cbody ns-traffic is-window">
       {DIAL[run.difficulty].talkerBars ? (
         // D-294: one picture; an address towering over the shoppers reads at a glance
-        <figure className="ns-rate" aria-label="Top talkers in the last minute">
+        <figure className="ns-rate ns-barsfig" aria-label="Top talkers in the last minute">
           <figcaption>Top talkers · last minute · requests (errors in red)</figcaption>
           <ul className="ns-bars">
             {talkerBars(talkers).map((t) => (

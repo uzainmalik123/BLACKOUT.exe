@@ -646,25 +646,6 @@ export function Play({ toasts, ...p }: PlayProps) {
                 </GateName>
               )}
             </div>
-            {cardOpen && card && (
-              <section className="pl-first" role="dialog" aria-label={card.title}>
-                <h3>{card.title}</h3>
-                <p className="pl-first-what">{card.what}</p>
-                {card.gate && <p className="pl-first-gate">{card.gate}</p>}
-                <ul>
-                  {card.look.map((l) => (
-                    <li key={l}>{l}</li>
-                  ))}
-                </ul>
-                <p>{card.defence}</p>
-                <footer>
-                  <small>{card.pause ? 'The night is paused while you read.' : 'The night keeps running.'}</small>
-                  <button type="button" onClick={closeCard} autoFocus>
-                    Got it
-                  </button>
-                </footer>
-              </section>
-            )}
             {result && (
               <div key={result.id} className={`pl-result ${GOOD.has(result.outcome) ? 'is-good' : result.outcome === 'applied' ? 'is-neutral' : 'is-bad'}`} role="status">
                 <b>{OUTCOME_WORDS[result.outcome]}</b>
@@ -748,6 +729,27 @@ export function Play({ toasts, ...p }: PlayProps) {
           );
         })}
       </Freeze.Provider>
+
+      {/* D-295: over the desk and its windows, under the drill's coach */}
+      {cardOpen && card && (
+        <section className="pl-first" role="dialog" aria-label={card.title}>
+          <h3>{card.title}</h3>
+          <p className="pl-first-what">{card.what}</p>
+          {card.gate && <p className="pl-first-gate">{card.gate}</p>}
+          <ul>
+            {card.look.map((l) => (
+              <li key={l}>{l}</li>
+            ))}
+          </ul>
+          <p>{card.defence}</p>
+          <footer>
+            <small>{card.pause ? 'The night is paused while you read.' : 'The night keeps running.'}</small>
+            <button type="button" onClick={closeCard} autoFocus>
+              Got it
+            </button>
+          </footer>
+        </section>
+      )}
 
       {drill && <Coach run={run} view={drill} open={new Set(wins.open.map((x) => x.id))} onHold={p.onHold} onPin={setPin} />}
 

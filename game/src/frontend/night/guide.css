@@ -99,7 +99,11 @@
   color: rgba(191, 234, 255, 0.7);
 }
 
-/* ---- the top talkers as bars (D-294) */
+/* ---- the top talkers as bars (D-294); the figure keeps its height (the chart under it shrinks, not the bars) */
+.ns-rate.ns-barsfig {
+  min-height: auto;
+  flex: none;
+}
 .ns-bars {
   list-style: none;
   margin: 0;
@@ -145,13 +149,13 @@
   cursor: help;
 }
 
-/* ---- the first alert's card (D-295): over the battlefield, under the windows' level, in the alert's own colours */
+/* ---- the first alert's card (D-295): over the desk and its windows (under the drill's coach), in the alert's colours */
 .pl-first {
-  position: absolute;
+  position: fixed;
   left: 50%;
-  top: 50%;
+  top: 48%;
   transform: translate(-50%, -50%);
-  z-index: 6;
+  z-index: 8000;
   width: min(560px, 86%);
   display: grid;
   gap: 8px;
