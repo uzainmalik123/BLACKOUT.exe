@@ -12,6 +12,7 @@ import { DIAL } from '../shared/dial';
 import type { Run } from './run';
 import { Freeze, LockNote } from './Tools';
 import { clockAt } from './words';
+import { gateHover } from './firstAlert';
 
 export type ConsoleId = 'waf' | 'firewall' | 'features' | 'accounts' | 'sessions' | 'deploy' | 'backups' | 'comms' | 'plug';
 
@@ -120,7 +121,7 @@ function Waf({ run, act }: P) {
         <button type="button" disabled={lk} onClick={() => act({ type: 'DEF-12', rule: { kind: 'sqli' } })}>
           Enable SQL injection rule set
         </button>
-        <button type="button" data-coach="waf:login" disabled={lk} onClick={() => act({ type: 'DEF-07' })}>
+        <button type="button" data-coach="waf:login" disabled={lk} title={gateHover('login', run.difficulty)} onClick={() => act({ type: 'DEF-07' })}>
           Rate-limit the login
         </button>
       </div>

@@ -11,6 +11,7 @@
 import { anyStopperHolds, footholds, gains } from '../../engine/facts';
 import type { GameEvent } from '../../engine/log';
 import type { World } from '../../engine/state';
+import { gateWords } from '../../content/gates';
 import { MOVE_BY_ID } from '../../rules/moves';
 import type { Foothold, MoveId } from '../../rules/vocabulary';
 import { drawDeath } from '../screen3-briefing/cinema/characters';
@@ -26,19 +27,21 @@ export type GateId = 'front' | 'login' | 'passwords' | 'signup' | 'search' | 'ad
 export interface GateDef {
   id: GateId;
   label: string;
+  /** The engine's name for it (`alerts.ts` `gateOf`), the key of its plain line in `GATE_WORDS` (D-291). */
+  gate: string;
   moves: MoveId[];
   others: string[]; // minions and taps that come through it
 }
 
 /** The seven entrances, and which of Death's attacks come through each (rules/moves.ts). */
 export const GATES: readonly GateDef[] = [
-  { id: 'front', label: 'Front door', moves: ['ATK-01', 'ATK-02'], others: ['MIN-01', 'MIN-04', 'TAP-01', 'TAP-02', 'TAP-03'] },
-  { id: 'login', label: 'Login', moves: ['ATK-03', 'ATK-04'], others: ['MIN-02'] },
-  { id: 'passwords', label: 'Passwords', moves: ['ATK-05', 'ATK-12'], others: [] },
-  { id: 'signup', label: 'Sign-up', moves: ['ATK-06', 'ATK-11'], others: [] },
-  { id: 'search', label: 'Search', moves: ['ATK-08'], others: [] },
-  { id: 'admin', label: 'Admin API', moves: ['ATK-07', 'ATK-09', 'ATK-10', 'ATK-14', 'ATK-15', 'ATK-16'], others: ['MIN-03'] },
-  { id: 'uploads', label: 'Uploads', moves: ['ATK-13', 'ATK-17'], others: [] },
+  { id: 'front', label: 'Front door', gate: 'front door', moves: ['ATK-01', 'ATK-02'], others: ['MIN-01', 'MIN-04', 'TAP-01', 'TAP-02', 'TAP-03'] },
+  { id: 'login', label: 'Login', gate: 'login', moves: ['ATK-03', 'ATK-04'], others: ['MIN-02'] },
+  { id: 'passwords', label: 'Passwords', gate: 'passwords', moves: ['ATK-05', 'ATK-12'], others: [] },
+  { id: 'signup', label: 'Sign-up', gate: 'sign-up', moves: ['ATK-06', 'ATK-11'], others: [] },
+  { id: 'search', label: 'Search', gate: 'search', moves: ['ATK-08'], others: [] },
+  { id: 'admin', label: 'Admin API', gate: 'admin API', moves: ['ATK-07', 'ATK-09', 'ATK-10', 'ATK-14', 'ATK-15', 'ATK-16'], others: ['MIN-03'] },
+  { id: 'uploads', label: 'Uploads', gate: 'uploads', moves: ['ATK-13', 'ATK-17'], others: [] },
 ];
 
 export function gateOf(actor: string): GateDef | undefined {
@@ -190,6 +193,8 @@ export class Battle {
   presence: Presence = startPresence();
   /** The training shift (D-275): the drill is the shop's own security team, so Death is never drawn. */
   hideDeath = false;
+  /** Each entrance's plain line under its name (D-291: Easy and Medium; Insanity shows names only). */
+  gateWords = false;
   /** How the field's light answers the fight (D-255). */
   env: Env = startEnv();
   private target: Spot | null = null;
@@ -257,7 +262,7 @@ export class Battle {
    * pixels: Death is placed where he can be seen past them (he is drawn under them, so he never covers their text).
    */
   paint(g: G, w: number, h: number, dpr: number, t: number, v: BattleView, focus: GateId | null, ending: { kind: string; through?: Foothold } | null = null, cover: readonly Rect[] = [], reduce = false): void {
-    paintBattle(g, w, h, dpr, t, v, this.fx, focus, this.shown, ending && this.endedAt >= 0 ? { ...ending, e: t - this.endedAt } : null, this.death(w, h, t, cover), reduce, lightAt(this.env, t, reduce));
+    paintBattle(g, w, h, dpr, t, v, this.fx, focus, this.shown, ending && this.endedAt >= 0 ? { ...ending, e: t - this.endedAt } : null, this.death(w, h, t, cover), reduce, lightAt(this.env, t, reduce), this.gateWords);
   }
 
   /** How Death is drawn this frame: his spot for his mode, eased; his form, tearing and gesture by the mode. */
@@ -352,7 +357,7 @@ interface EndingView {
   e: number;
 }
 
-function paintBattle(g: G, w: number, h: number, dpr: number, t: number, v: BattleView, fx: Fx[], focus: GateId | null, menace: number, ending: EndingView | null, dd: DeathDraw | null, reduce: boolean, light = 1): void {
+function paintBattle(g: G, w: number, h: number, dpr: number, t: number, v: BattleView, fx: Fx[], focus: GateId | null, menace: number, ending: EndingView | null, dd: DeathDraw | null, reduce: boolean, light = 1, words = false): void {
   const L = layout(w, h);
   // the camera breathes: a slow drift and the slightest scale (none under reduced motion)
   g.save();
@@ -426,7 +431,7 @@ function paintBattle(g: G, w: number, h: number, dpr: number, t: number, v: Batt
   // the entrances
   for (const gd of GATES) {
     const p = L.gates.get(gd.id)!;
-    gate(g, p.x, p.y, h * 0.05, v.gates[gd.id], gd.label, t, focus === gd.id);
+    gate(g, p.x, p.y, h * 0.05, v.gates[gd.id], gd.label, t, focus === gd.id, words ? gateWords(gd.gate) : null);
   }
 
   // Death (D-254): where his presence puts him, or, in an ending, where the ending takes him. No aura, nothing round
@@ -568,7 +573,7 @@ function vault(g: G, x: number, y: number, s: number, souls: number, total: numb
   g.fillText(`${souls} souls`, x, y + s * 1.2);
 }
 
-function gate(g: G, x: number, y: number, s: number, state: GateState, label: string, t: number, focus: boolean): void {
+function gate(g: G, x: number, y: number, s: number, state: GateState, label: string, t: number, focus: boolean, words: string | null = null): void {
   const colour = state === 'sealed' ? [70, 232, 255] : state === 'attacked' ? [255, 42, 74] : state === 'breached' ? [255, 120, 60] : [120, 140, 160];
   const pulse = state === 'attacked' ? 0.6 + 0.4 * Math.sin(t * 8) : 1;
   const [r, gg, b] = colour;
@@ -617,7 +622,35 @@ function gate(g: G, x: number, y: number, s: number, state: GateState, label: st
   g.font = `${Math.max(10, s * 0.32)}px "Share Tech Mono", monospace`;
   g.textAlign = 'center';
   g.fillText(label.toUpperCase(), 0, s * 1.45);
+  if (words) {
+    // D-291: what the entrance is, in plain words, small and dim beside it, on the open side of the arc (the entrances
+    // stand close above one another, so under the name it would cross the next arch)
+    const size = Math.max(10, s * 0.27);
+    g.font = `${size}px "Share Tech Mono", monospace`;
+    g.fillStyle = 'rgba(200, 220, 235, 0.7)';
+    g.textAlign = 'left';
+    g.fillText(words, s * 0.95, s * 0.15);
+  }
   g.restore();
+}
+
+/** The entrance under a point of the battlefield (its own pixels), for the hover line (D-291), or null. */
+export function gateAt(w: number, h: number, x: number, y: number): GateDef | null {
+  const L = layout(w, h);
+  const s = h * 0.05;
+  let best: GateDef | null = null;
+  let bestD = Infinity;
+  for (const gd of GATES) {
+    const p = L.gates.get(gd.id)!;
+    // the arch and its name below it
+    if (x < p.x - s * 1.6 || x > p.x + s * 9 || y < p.y - s * 1.1 || y > p.y + s * 1.8) continue; // the arch, its name, its words
+    const d = Math.hypot(x - p.x, y - p.y);
+    if (d < bestD) {
+      bestD = d;
+      best = gd;
+    }
+  }
+  return best;
 }
 
 function shadow(g: G, x: number, y: number, s: number, his: boolean, u: number): void {

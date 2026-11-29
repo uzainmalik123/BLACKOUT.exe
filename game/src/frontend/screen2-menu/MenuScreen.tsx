@@ -12,7 +12,9 @@ import {
   DIFFICULTIES,
   DIFFICULTY_LABEL,
   activate,
+  answerWarning,
   initialMenu,
+  insanityWarning,
   pick,
   select,
   step,
@@ -102,8 +104,8 @@ export function MenuScreen({ title, initialDifficulty = 'medium', onStart, onBac
   const apply = useCallback((r: MenuStep | null) => {
     if (!r || live.current.leaving) return;
     const scene = sceneRef.current;
-    // picking Insanity, its warning showing: a low boom (D-304)
-    if (r.state.difficulty === 'hard' && live.current.menu.difficulty !== 'hard') music.boom();
+    // the Insanity warning opening (D-296): a low boom, once per opening (D-304)
+    if (r.state.warning && !live.current.menu.warning) music.boom();
     live.current.menu = r.state;
     setMenu(r.state);
     // she moves on her own: changing the selection or the difficulty never reaches her (only Start Game does)
@@ -161,7 +163,7 @@ export function MenuScreen({ title, initialDifficulty = 'medium', onStart, onBac
 
       <h1 className="ms-sr">{title}</h1>
 
-      <nav className="ms-menu" aria-label="Main menu" inert={leaving !== null}>
+      <nav className="ms-menu" aria-label="Main menu" inert={leaving !== null || !!menu.warning}>
         {/* the three rows, each the same height (equal distances), the gold rail strung through their diamonds */}
         <div className="ms-rows">
           <span className="ms-rail" aria-hidden="true" />
@@ -202,6 +204,28 @@ export function MenuScreen({ title, initialDifficulty = 'medium', onStart, onBac
           </ul>
         </div>
       </nav>
+
+      {/* D-296: picking Insanity asks first; Enter confirms, Escape goes back to the level it was */}
+      {menu.warning && (
+        <div className="ms-warn" role="alertdialog" aria-modal="true" aria-labelledby="ms-warn-title" aria-describedby="ms-warn-text">
+          <div className="ms-warn-box">
+            <h2 id="ms-warn-title" className="ms-warn-title">
+              {DIFFICULTY_LABEL.hard}
+            </h2>
+            <p id="ms-warn-text" className="ms-warn-text">
+              {insanityWarning()}
+            </p>
+            <div className="ms-warn-actions">
+              <button type="button" className="ms-level on" autoFocus onClick={() => apply(answerWarning(live.current.menu, true))}>
+                I can handle it
+              </button>
+              <button type="button" className="ms-level" onClick={() => apply(answerWarning(live.current.menu, false))}>
+                Back
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
