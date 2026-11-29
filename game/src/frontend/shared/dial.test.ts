@@ -52,7 +52,7 @@ describe("the difficulty pick's lists (UI-02)", () => {
 describe('the first minute (D-290..D-296)', () => {
   it('Easy and Medium are guided, Insanity is raw', () => {
     expect(DIAL.easy).toMatchObject({ gateWords: true, visitors: 'first', hideShoppers: true, highlight: true, talkerBars: true, firstAlert: 'pause' });
-    expect(DIAL.medium).toMatchObject({ gateWords: true, visitors: 'beside', hideShoppers: false, highlight: true, talkerBars: true, firstAlert: 'card' });
+    expect(DIAL.medium).toMatchObject({ gateWords: true, visitors: 'first', hideShoppers: false, highlight: true, talkerBars: true, firstAlert: 'card' });
     expect(DIAL.hard).toMatchObject({ gateWords: false, visitors: 'off', hideShoppers: false, highlight: false, talkerBars: false, firstAlert: 'off' });
   });
 

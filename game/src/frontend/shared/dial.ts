@@ -38,7 +38,7 @@ export interface Dial {
 
 export const DIAL: Readonly<Record<Difficulty, Dial>> = {
   easy: { investigate: true, rowActions: true, autocomplete: true, kiroApply: true, explainOnHover: true, kiro: 'always', terminalAtStart: false, gateSentence: true, gateWords: true, visitors: 'first', hideShoppers: true, highlight: true, talkerBars: true, firstAlert: 'pause' },
-  medium: { investigate: true, rowActions: true, autocomplete: false, kiroApply: false, explainOnHover: false, kiro: 'stuck', terminalAtStart: true, gateSentence: false, gateWords: true, visitors: 'beside', hideShoppers: false, highlight: true, talkerBars: true, firstAlert: 'card' },
+  medium: { investigate: true, rowActions: true, autocomplete: false, kiroApply: false, explainOnHover: false, kiro: 'stuck', terminalAtStart: true, gateSentence: false, gateWords: true, visitors: 'first', hideShoppers: false, highlight: true, talkerBars: true, firstAlert: 'card' },
   hard: { investigate: false, rowActions: false, autocomplete: false, kiroApply: false, explainOnHover: false, kiro: 'asked', terminalAtStart: true, gateSentence: false, gateWords: false, visitors: 'off', hideShoppers: false, highlight: false, talkerBars: false, firstAlert: 'off' },
 };
 
