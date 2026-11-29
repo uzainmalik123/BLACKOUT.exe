@@ -6,6 +6,7 @@ import { applyAction, type ActionResult } from './actions';
 import { advance } from './advance';
 import { pause, resume } from './clock';
 import { errorRate, topTalkers, type ErrorRatePoint, type Talker } from './detection';
+import { visitors, type Visitors } from './visitors';
 import { libraryFrom, type RecordingLibrary } from './library';
 import { emit, type KiroCall } from './log';
 import { notificationClock, type NotificationClock } from './notification';
@@ -16,6 +17,7 @@ import { initialWorld, type Evidence, type VFile, type World } from './state';
 import { initialTraining, trainingView, type TrainingView } from './training';
 
 export { statusClass, type StatusClass } from './detection'; // SYS-20 c: colour a log line by its status
+export { lineSigns, toolOf, type Visitor, type Visitors } from './visitors'; // D-292, D-293
 
 /**
  * Every recording committed in src/recordings/ (REC-02), bundled by Vite (KI-17). Test-only variants such as
@@ -128,6 +130,11 @@ export class Engine {
   /** SYS-20 b: requests, 4xx and 5xx per real minute since the start, the last point the current minute. */
   errorRate(): ErrorRatePoint[] {
     return errorRate(this.world);
+  }
+
+  /** SYS-20, D-292: the last real minute's visitors in plain words; the unusual ones listed, the shoppers folded. */
+  visitors(n = 12): Visitors {
+    return visitors(this.world, { n });
   }
 
   /** SYS-14: the breach-notification clock for the comms console (idle until a breach is confirmed). */
