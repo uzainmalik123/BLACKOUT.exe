@@ -13,13 +13,14 @@ export const DIFFICULTIES: readonly Difficulty[] = ['easy', 'medium', 'hard'];
 export const SCENARIO = { id: 'juice-shop', name: 'Juice Shop Breach' } as const;
 export type ScenarioId = (typeof SCENARIO)['id'];
 
-export const DIFFICULTY_LABEL: Record<Difficulty, string> = { easy: 'Easy', medium: 'Medium', hard: 'Hard' };
+/** D-282: Hard is shown as Insanity; its id stays `'hard'`. */
+export const DIFFICULTY_LABEL: Record<Difficulty, string> = { easy: 'Easy', medium: 'Medium', hard: 'Insanity' };
 
 /** One line each, as SCENES §2 words them. */
 export const DIFFICULTY_LINE: Record<Difficulty, string> = {
   easy: 'Never seen a server log. Kiro explains everything.',
   medium: "You know your way around. Kiro hints when you're stuck.",
-  hard: 'A real shift. Raw logs, Kiro stays quiet.',
+  hard: 'Everything at its worst, for a long night. Raw logs, Kiro stays quiet.',
 };
 
 /** The whisper under the menu for the selected item; the difficulty row shows its level's line. */

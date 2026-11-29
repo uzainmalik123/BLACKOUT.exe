@@ -394,68 +394,6 @@ export interface TutorialStep {
   lines: readonly string[];
 }
 
-/**
- * The opening (SYS-22): shown by the Kiro panel while the change freeze is on, one step at a time. Easy walks the room in
- * five steps, Medium in three lines, Hard in one. No step mentions an attacker's moves or the shop's gates.
- */
-export const OPENING_TUTORIAL: Readonly<Record<Difficulty, readonly TutorialStep[]>> = {
-  easy: [
-    {
-      id: 'logs',
-      panels: ['logs'],
-      lines: [
-        'This is the live access log: every request to the shop, one line each, the newest at the bottom. Right now it is ordinary shoppers browsing, searching and logging in. Watch it for a while: knowing what normal looks like is how you will notice what is not.',
-      ],
-    },
-    {
-      id: 'alerts',
-      panels: ['alerts'],
-      lines: [
-        'This is the alerts panel. It is empty because nothing unusual has been seen yet. When the traffic on a path crosses a line, an alert opens here with the path and what looked wrong. An alert never tells you who did it: that part is your job. When one opens, a bar over the choices counts down a few seconds: act before it runs out, or it costs the shop.',
-      ],
-    },
-    {
-      id: 'meters',
-      panels: ['meters'],
-      lines: [
-        'These two meters are what you are here to protect. Souls is the customers\' data still safe. Heartbeat is the business itself: it weakens when the shop is attacked, and it also weakens when your own changes turn real customers away.',
-      ],
-    },
-    {
-      id: 'terminal',
-      panels: ['terminal'],
-      lines: [
-        `This is the terminal: a real shell with real commands. Reading is always allowed. Try one safe command now: \`tail -n 20 ${ACCESS_LOG}\` shows the twenty newest requests.`,
-      ],
-    },
-    {
-      id: 'dock',
-      panels: ['dock', 'cheat-sheet'],
-      lines: [
-        'Every other tool is one click on the dock: the consoles, Kiro, the briefing files and a cheat sheet of every command with an example. Open as many windows as you like. Until an incident is declared, change control keeps every production change locked; the first alert declares it. Look around.',
-      ],
-    },
-  ],
-  medium: [
-    {
-      id: 'room',
-      panels: ['logs', 'alerts', 'meters'],
-      lines: ['The log, the alerts and the two meters are your view of the shop. Learn what normal traffic looks like while it is calm.'],
-    },
-    {
-      id: 'tools',
-      panels: ['dock', 'terminal', 'cheat-sheet'],
-      lines: ['Every tool is one click on the dock, and the terminal is always open. The cheat sheet lists its commands.'],
-    },
-    {
-      id: 'freeze',
-      panels: ['alerts'],
-      lines: ['Change freeze until the first alert: reads work, changes wait. Then each alert gives you seconds to act: watch the bar over the choices.'],
-    },
-  ],
-  hard: [{ id: 'freeze', panels: [], lines: ['Change freeze is on until an incident is declared. Each alert gives you a few seconds to act. Look around.'] }],
-};
-
 export interface TrainingStep extends TutorialStep {
   /** The step's number in the playtest-round-1 design (1–6); step 5 has two parts. */
   step: 1 | 2 | 3 | 4 | 5 | 6;
@@ -464,7 +402,7 @@ export interface TrainingStep extends TutorialStep {
 }
 
 /**
- * The training shift (SYS-24, UI-12): a drill run by the company's own security team, loud and slow, never Death. Each step
+ * The training shift (SYS-24, UI-12): a drill run by the company's own security team, loud and quick (D-280), never Death. Each step
  * names the panel to look at and the tool to use; the player performs every action. SYS-24's script carries one entry per
  * part, in this order, as its `teach`.
  */
@@ -474,7 +412,7 @@ export const TRAINING_STEPS: readonly TrainingStep[] = [
     step: 1,
     panels: ['logs', 'alerts', 'meters', 'dock', 'terminal', 'cheat-sheet'],
     lines: [
-      'This is a drill. For the next five minutes your own security team plays an intruder against the shop, loudly and slowly, so you can learn the room. You do every step yourself; I only point.',
+      'This is a drill. For the next couple of minutes your own security team plays an intruder against the shop, loudly, so you can learn the room. You do every step yourself; I only point.',
       'The live log shows every request. The alerts panel opens an alert when a path looks wrong. The two meters are the customers\' data and the health of the business.',
       'Every tool is one click on the dock, and the terminal takes real commands; the cheat sheet lists them. Nothing may change in production until an incident is declared. Wait for the first alert.',
     ],

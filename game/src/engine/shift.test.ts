@@ -100,8 +100,8 @@ describe('the verdict at the end of the shift (D-118)', () => {
     expect(JSON.parse(JSON.stringify(v.clock))).toEqual(v.clock);
   });
 
-  it('the shift is Easy ~4, Medium ~3, Hard ~2.5 real minutes (D-260: the 3-minute night; were 20, 11 and 9)', () => {
-    expect([CONFIG.easy.shiftGameMs, CONFIG.medium.shiftGameMs, CONFIG.hard.shiftGameMs].map((ms) => ms / REAL_MIN)).toEqual([4, 3, 2.5]);
+  it('the shift is Easy ~4, Medium ~3 real minutes (D-260: the 3-minute night; were 20 and 11), Insanity 15 (D-282)', () => {
+    expect([CONFIG.easy.shiftGameMs, CONFIG.medium.shiftGameMs, CONFIG.hard.shiftGameMs].map((ms) => ms / REAL_MIN)).toEqual([4, 3, 15]);
   });
 });
 

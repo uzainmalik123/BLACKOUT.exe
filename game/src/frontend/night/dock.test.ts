@@ -2,7 +2,7 @@
 // the pure parts, tested without a browser.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { OPENING_TUTORIAL } from '../../content/kiro-fallback';
+import { TRAINING_STEPS } from '../../content/kiro-fallback';
 import { FREEZE_MESSAGE } from '../../engine/actions';
 import { gateOf } from '../../engine/alerts';
 import { Engine } from '../../engine/engine';
@@ -115,14 +115,13 @@ describe('the window manager (UI-11, D-240)', () => {
     expect(resizeTool(s, 'plug', 500, 500, VIEW).open).toEqual(s.open); // a closed tool: nothing changes
   });
 
-  it('every tutorial panel lights a dock entry, the meters, or the dock itself (CON-03, D-238)', () => {
-    for (const level of ['easy', 'medium', 'hard'] as const)
-      for (const step of OPENING_TUTORIAL[level])
-        for (const panel of step.panels) {
-          const tool = PANEL_TOOL[panel];
-          if (tool) expect(TOOLS.map((t) => t.id)).toContain(tool);
-          else expect(['meters', 'dock']).toContain(panel);
-        }
+  it('every drill step\'s panel lights a dock entry, the meters, or the dock itself (CON-03, D-238; D-281: the opening tutorial is gone)', () => {
+    for (const step of TRAINING_STEPS)
+      for (const panel of step.panels) {
+        const tool = PANEL_TOOL[panel];
+        if (tool) expect(TOOLS.map((t) => t.id)).toContain(tool);
+        else expect(['meters', 'dock']).toContain(panel);
+      }
   });
 });
 
