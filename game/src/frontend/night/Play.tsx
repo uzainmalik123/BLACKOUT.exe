@@ -39,6 +39,8 @@ export interface Volumes {
   heart: number;
   voices: number;
   effects: number;
+  /** The background music (D-301). */
+  music: number;
 }
 
 export type Sfx = 'shield' | 'gate' | 'key' | 'evidence' | 'breach' | 'recover';
@@ -56,6 +58,8 @@ export interface PlayProps {
   addKiro: (l: Omit<KiroLine, 'id'>) => void;
   say: (text: string) => void;
   sfx: (k: Sfx) => void;
+  /** A command that failed buzzes (D-303). */
+  ui?: (k: 'error') => void;
   onResult: (ok: boolean, text: string, before: Meters) => void;
   toasts: Toast[];
   /** The dock's windows (UI-11): kept by the night shift so Escape closes the top one. */
@@ -249,6 +253,7 @@ export function Play({ toasts, ...p }: PlayProps) {
       const entry = { id: id.current++, cmd: line, out: r.output, err: !!r.exitCode, note };
       if (r.clear) setLog([]);
       else setLog((l) => [...l.slice(-40), entry]);
+      if (entry.err) p.ui?.('error');
       if (note) {
         setEvidence(entry);
         setFull(false);
@@ -826,6 +831,7 @@ function SoundPanel({ volumes, set, muted, setMuted }: { volumes: Volumes; set: 
       {row('heart', 'Heartbeat')}
       {row('voices', 'Voices')}
       {row('effects', 'Effects')}
+      {row('music', 'Music')}
       <button type="button" onClick={() => setMuted(!muted)}>
         {muted ? 'Unmute all' : 'Mute all'}
       </button>

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { activeSounds, installAudioLifecycle, isMasterMuted, onMasterMute, registerSound, resetAudioForTests, setMasterMuted, stopAllAudio, type Sound } from './audio';
+import { activeSounds, installAudioLifecycle, isMasterMuted, onMasterMute, onUserGesture, registerSound, resetAudioForTests, setMasterMuted, stopAllAudio, type Sound } from './audio';
 
 const sound = () => {
   const s = { stop: vi.fn(), setMuted: vi.fn() } satisfies Sound;
@@ -92,5 +92,42 @@ describe('shared audio: every sound stops when it should (D-220)', () => {
     expect(activeSounds()).toBe(0);
     stopAllAudio({ cancel: vi.fn() });
     expect(s.stop).not.toHaveBeenCalled();
+  });
+});
+
+describe('shared audio: app sounds and the gesture unlock (D-300, D-301)', () => {
+  beforeEach(() => resetAudioForTests());
+  afterEach(() => resetAudioForTests());
+
+  it('leaving a screen spares the music; the page going away stops it too', () => {
+    const screen = sound();
+    const music = { ...sound(), scope: 'app' as const };
+    registerSound(screen);
+    registerSound(music);
+    stopAllAudio({ cancel: vi.fn() });
+    expect(screen.stop).toHaveBeenCalledOnce();
+    expect(music.stop).not.toHaveBeenCalled();
+    const win = fakeTarget();
+    const off = installAudioLifecycle(win, { cancel: vi.fn() });
+    win.fire('pagehide');
+    expect(music.stop).toHaveBeenCalledOnce();
+    off();
+  });
+
+  it('onUserGesture runs on a key, a click and a touch, survives a throwing handler, and stops listening', () => {
+    const win = fakeTarget();
+    const fn = vi.fn();
+    const off = onUserGesture(fn, win);
+    win.fire('keydown');
+    win.fire('pointerdown');
+    win.fire('touchstart');
+    expect(fn).toHaveBeenCalledTimes(3);
+    const off2 = onUserGesture(() => {
+      throw new Error('no');
+    }, win);
+    expect(() => win.fire('keydown')).not.toThrow();
+    off();
+    off2();
+    expect(win.count('keydown')).toBe(0);
   });
 });
