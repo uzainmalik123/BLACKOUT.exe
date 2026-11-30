@@ -95,6 +95,74 @@ describe('shared audio: every sound stops when it should (D-220)', () => {
   });
 });
 
+/** A stand-in for `document`: its visibility can be flipped and `visibilitychange` fired. */
+function fakePage(state: 'visible' | 'hidden' = 'visible') {
+  const t = fakeTarget();
+  return Object.assign(t, {
+    visibilityState: state as string,
+    show(s: 'visible' | 'hidden') {
+      this.visibilityState = s;
+      t.fire('visibilitychange');
+    },
+  });
+}
+
+describe('shared audio: a page in the background is silent (D-307)', () => {
+  beforeEach(() => resetAudioForTests());
+  afterEach(() => resetAudioForTests());
+
+  it('hiding the tab silences every sound and cancels queued speech; showing it brings them back; the master mute is untouched', () => {
+    const win = fakeTarget();
+    const page = fakePage();
+    const speech = { cancel: vi.fn() };
+    const a = sound();
+    registerSound(a);
+    const heard: boolean[] = [];
+    onMasterMute((m) => heard.push(m));
+    const off = installAudioLifecycle(win, speech, page);
+    page.show('hidden');
+    expect(a.setMuted).toHaveBeenLastCalledWith(true);
+    expect(speech.cancel).toHaveBeenCalledOnce();
+    expect(isMasterMuted()).toBe(false);
+    expect(heard).toEqual([]);
+    // a sound made while hidden (a line from a timer) starts silent
+    const late = sound();
+    registerSound(late);
+    expect(late.setMuted).toHaveBeenLastCalledWith(true);
+    page.show('visible');
+    expect(a.setMuted).toHaveBeenLastCalledWith(false);
+    expect(late.setMuted).toHaveBeenLastCalledWith(false);
+    off();
+    expect(page.count('visibilitychange')).toBe(0);
+  });
+
+  it('back in front, a player who muted stays muted; unmuting while hidden waits for the tab', () => {
+    const page = fakePage();
+    const a = sound();
+    registerSound(a);
+    const off = installAudioLifecycle(fakeTarget(), { cancel: vi.fn() }, page);
+    setMasterMuted(true, { cancel: vi.fn() });
+    page.show('hidden');
+    page.show('visible');
+    expect(a.setMuted).toHaveBeenLastCalledWith(true);
+    page.show('hidden');
+    setMasterMuted(false, { cancel: vi.fn() });
+    expect(isMasterMuted()).toBe(false);
+    expect(a.setMuted).toHaveBeenLastCalledWith(true);
+    page.show('visible');
+    expect(a.setMuted).toHaveBeenLastCalledWith(false);
+    off();
+  });
+
+  it('a page opened in a background tab starts silent', () => {
+    const a = sound();
+    registerSound(a);
+    const off = installAudioLifecycle(fakeTarget(), { cancel: vi.fn() }, fakePage('hidden'));
+    expect(a.setMuted).toHaveBeenLastCalledWith(true);
+    off();
+  });
+});
+
 describe('shared audio: app sounds and the gesture unlock (D-300, D-301)', () => {
   beforeEach(() => resetAudioForTests());
   afterEach(() => resetAudioForTests());

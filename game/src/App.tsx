@@ -79,6 +79,8 @@ export function App() {
       title={TITLE}
       onEnterSystem={() => setScreen({ kind: 'menu' })}
       onExit={() => {
+        // a browser closes only a tab a script opened, so the page may stay: it must not stay loud (D-307)
+        stopAllAudio(undefined, true);
         window.close();
       }}
     />

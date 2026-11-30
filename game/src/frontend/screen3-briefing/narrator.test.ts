@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
-import { pickDeathVoice, pickVoice, wordStart } from './narrator';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { resetAudioForTests } from '../shared/audio';
+import { Narrator, pickDeathVoice, pickVoice, wordStart } from './narrator';
 
 const v = (name: string, lang = 'en-US') => ({ name, lang });
 
@@ -41,5 +42,63 @@ describe("the night shift: Death speaks with the deepest man's voice there is (D
     // a name that merely contains a deep one is not it
     expect(pickDeathVoice([v('Fredericka'), v('Daniel', 'en-GB')])?.name).toBe('Daniel');
     expect(pickDeathVoice([v('Google français', 'fr-FR')])).toBeNull();
+  });
+});
+
+describe('one voice at a time, and nothing left behind (D-307)', () => {
+  /** Just enough of speech synthesis, recording its listeners. */
+  function fakeSpeech() {
+    const listeners = new Set<() => void>();
+    return {
+      speak: vi.fn<(u: { text: string }) => void>(),
+      cancel: vi.fn(),
+      resume: vi.fn(),
+      getVoices: () => [],
+      addEventListener: vi.fn((_: string, fn: () => void) => listeners.add(fn)),
+      removeEventListener: vi.fn((_: string, fn: () => void) => listeners.delete(fn)),
+      listeners,
+    };
+  }
+  let speech: ReturnType<typeof fakeSpeech>;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    resetAudioForTests();
+    speech = fakeSpeech();
+    vi.stubGlobal('SpeechSynthesisUtterance', class {
+      constructor(readonly text: string) {}
+    });
+    vi.stubGlobal('window', {
+      speechSynthesis: speech,
+      SpeechSynthesisUtterance: globalThis.SpeechSynthesisUtterance,
+      setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms),
+      clearTimeout: (id: number) => clearTimeout(id),
+    });
+  });
+
+  afterEach(() => {
+    resetAudioForTests();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it('when Death speaks right after Kiro, only his line is said: hers, still waiting to start, never is', () => {
+    const kiro = new Narrator();
+    const death = new Narrator({ pick: pickDeathVoice, pitch: 0.2, rate: 0.78 });
+    kiro.say('Stay with me.');
+    vi.advanceTimersByTime(20);
+    death.say("I've been expecting you.");
+    vi.advanceTimersByTime(200);
+    expect(speech.speak.mock.calls.map(([u]) => u.text)).toEqual(["I've been expecting you."]);
+    kiro.dispose();
+    death.dispose();
+  });
+
+  it('a voice that goes removes its listener from the browser speech engine, so none pile up shift after shift', () => {
+    for (let i = 0; i < 3; i++) {
+      const n = new Narrator();
+      n.dispose();
+    }
+    expect(speech.listeners.size).toBe(0);
   });
 });
