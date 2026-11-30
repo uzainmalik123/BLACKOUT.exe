@@ -1,12 +1,14 @@
 // Kiro at the desk (UI-04, D-223; KIRO-01..06): the panel the player talks to her through. Ask her anything
 // (`ask`, 5–20 s on purpose), have her explain a log line (`explain`, from the logs monitor), draft commands for a goal
-// (`draft`; the player types or inserts them, and on Easy may run them with one click: `applyDraft`), or ask for a
+// (`draft`; each line a command chip, D-320: Copy, or Put in terminal for the player to press Enter; on Easy they may
+// also run them with one click: `applyDraft`), or ask for a
 // hint (`hint`, which the rules decide: null means she has nothing she may say now). Answers are the server's, or
 // the rule-written text labelled "offline" when it is unreachable. She never acts for the player.
 
 import { useEffect, useRef, useState } from 'react';
 import type { KiroDraft } from '../../kiro/client';
 import { KiroIcon } from '../shared/KiroCanvas';
+import { Chip, CommandText } from './Chip';
 import type { Run } from './run';
 
 export interface KiroLine {
@@ -18,7 +20,7 @@ export interface KiroLine {
   urgent?: boolean;
 }
 
-export function KiroPanel({ run, lines, add, insert, onClose }: { run: Run; lines: KiroLine[]; add: (l: Omit<KiroLine, 'id'>) => void; insert: (text: string) => void; onClose: () => void }) {
+export function KiroPanel({ run, lines, add, onClose }: { run: Run; lines: KiroLine[]; add: (l: Omit<KiroLine, 'id'>) => void; onClose: () => void }) {
   const [q, setQ] = useState('');
   const [mode, setMode] = useState<'ask' | 'draft'>('ask');
   const [busy, setBusy] = useState(false);
@@ -85,13 +87,11 @@ export function KiroPanel({ run, lines, add, insert, onClose }: { run: Run; line
         {lines.map((l) => (
           <div key={l.id} className={`ns-kl is-${l.who}${l.urgent ? ' is-urgent' : ''}`}>
             {l.who === 'kiro' && l.offline && <em className="ns-off">Kiro (offline)</em>}
-            <p>{l.text}</p>
+            <p>{l.who === 'kiro' ? <CommandText text={l.text} /> : l.text}</p>
             {l.draft && l.draft.lines.length > 0 && (
               <div className="ns-draft">
                 {l.draft.lines.map((line, i) => (
-                  <button key={i} type="button" title="Put this line in the terminal" onClick={() => insert(line)}>
-                    <code>{line}</code>
-                  </button>
+                  <Chip key={i} cmd={line} />
                 ))}
                 {easy && (
                   <button type="button" className="ns-apply" disabled={busy} onClick={() => void apply(l.draft!)}>
