@@ -34,12 +34,16 @@ export interface Dial {
   talkerBars: boolean;
   /** The first alert's card (D-295): with the night paused, without the pause, or none. */
   firstAlert: 'pause' | 'card' | 'off';
+  /** D-320: a command shown to the player is a chip with Copy and Put in terminal; otherwise its text only. */
+  commandButtons: boolean;
+  /** D-321: 2-3 suggested reading commands under the terminal's prompt. */
+  suggestions: boolean;
 }
 
 export const DIAL: Readonly<Record<Difficulty, Dial>> = {
-  easy: { investigate: true, rowActions: true, autocomplete: true, kiroApply: true, explainOnHover: true, kiro: 'always', terminalAtStart: false, gateSentence: true, gateWords: true, visitors: 'first', hideShoppers: true, highlight: true, talkerBars: true, firstAlert: 'pause' },
-  medium: { investigate: true, rowActions: true, autocomplete: false, kiroApply: false, explainOnHover: false, kiro: 'stuck', terminalAtStart: true, gateSentence: false, gateWords: true, visitors: 'first', hideShoppers: false, highlight: true, talkerBars: true, firstAlert: 'card' },
-  hard: { investigate: false, rowActions: false, autocomplete: false, kiroApply: false, explainOnHover: false, kiro: 'asked', terminalAtStart: true, gateSentence: false, gateWords: false, visitors: 'off', hideShoppers: false, highlight: false, talkerBars: false, firstAlert: 'off' },
+  easy: { investigate: true, rowActions: true, autocomplete: true, kiroApply: true, explainOnHover: true, kiro: 'always', terminalAtStart: false, gateSentence: true, gateWords: true, visitors: 'first', hideShoppers: true, highlight: true, talkerBars: true, firstAlert: 'pause', commandButtons: true, suggestions: true },
+  medium: { investigate: true, rowActions: true, autocomplete: false, kiroApply: false, explainOnHover: false, kiro: 'stuck', terminalAtStart: true, gateSentence: false, gateWords: true, visitors: 'first', hideShoppers: false, highlight: true, talkerBars: true, firstAlert: 'card', commandButtons: true, suggestions: true },
+  hard: { investigate: false, rowActions: false, autocomplete: false, kiroApply: false, explainOnHover: false, kiro: 'asked', terminalAtStart: true, gateSentence: false, gateWords: false, visitors: 'off', hideShoppers: false, highlight: false, talkerBars: false, firstAlert: 'off', commandButtons: false, suggestions: false },
 };
 
 /** The line above the three lists (D-234): what no level changes. */

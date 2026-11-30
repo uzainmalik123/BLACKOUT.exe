@@ -14,7 +14,7 @@ import { renderAccessLog, renderAppLog } from './replay';
 import { beginShift } from './shift';
 import { openBaseline, syncDb, type GameDb } from './sqldb';
 import { initialWorld, type Evidence, type VFile, type World } from './state';
-import { initialTraining, trainingView, type TrainingView } from './training';
+import { initialTraining, setTrainingTyping, trainingView, type TrainingView } from './training';
 
 export { statusClass, type StatusClass } from './detection'; // SYS-20 c: colour a log line by its status
 export { lineSigns, toolOf, type Visitor, type Visitors } from './visitors'; // D-292, D-293
@@ -82,6 +82,14 @@ export class Engine {
    */
   training(): TrainingView | undefined {
     return trainingView(this.world);
+  }
+
+  /**
+   * D-322: the player is at the terminal (its prompt focused or holding text), or no longer. A drill step the terminal
+   * can do never times out meanwhile, nor for a short grace after. A no-op in the real game.
+   */
+  trainingTyping(on: boolean): void {
+    setTrainingTyping(this.world, on);
   }
 
   act(action: PlayerAction): ActionResult {

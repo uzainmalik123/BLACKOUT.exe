@@ -7,6 +7,7 @@ import type { PlayerAction } from '../../rules/vocabulary';
 import { COMMAND_NAMES, COMMANDS } from '../../shell/registry';
 import type { Difficulty } from '../../rules/vocabulary';
 import { DIAL } from '../shared/dial';
+import { Chip } from './Chip';
 import { gateHover } from './firstAlert';
 import { talkerBars } from './logview';
 import type { Run } from './run';
@@ -292,7 +293,7 @@ export function UploadsTool({ run, act }: { run: Run; tick: number; act: Act }) 
 
 // ------------------------------------------------------------------ the cheat sheet
 
-/** Every shell command with its summary, usage and one real example, from the shell's own registry (never typed here). */
+/** Every shell command with its summary, usage and one real example (a command chip, D-320), from the shell's own registry (never typed here). */
 export function cheatRows(): Array<{ name: string; summary: string; usage: string; example: string }> {
   return COMMAND_NAMES.map((name) => {
     const c = COMMANDS[name];
@@ -317,7 +318,7 @@ export function CheatSheet() {
             </dt>
             <dd>
               <code>{r.usage}</code>
-              <code className="is-example">$ {r.example}</code>
+              <Chip cmd={r.example} />
             </dd>
           </div>
         ))}

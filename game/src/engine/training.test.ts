@@ -9,14 +9,14 @@ import { COMMITTED_LIBRARY, Engine } from './engine';
 import { eventsOfKind } from './log';
 import { buildReport } from './report';
 import { WHOLE_RUN_TIMEOUT_MS } from './test-fixtures/timeouts';
-import { TRAINING_SCRIPT } from './training';
+import { TRAINING_SCRIPT, TRAINING_TUNING } from './training';
 import { countdownOf } from '../frontend/night/countdown';
 
 const REAL_S = 1000;
 const FRAME = 100; // real ms per advance, like a screen's frame loop (coarser, for speed)
 
 /** Plays a training run to "drill complete" (or `limitRealMs`), calling `onStep` once when each step starts. */
-function play(engine: Engine, onStep: (id: string) => void = () => {}, limitRealMs = 10 * 60 * REAL_S): number {
+function play(engine: Engine, onStep: (id: string) => void = () => {}, limitRealMs = 12 * 60 * REAL_S): number {
   engine.beginShift();
   let real = 0;
   let seen = -1;
@@ -155,6 +155,56 @@ describe('the training shift (SYS-24, D-236)', { timeout: WHOLE_RUN_TIMEOUT_MS }
     expect(TRAINING_SCRIPT.find((s) => s.teach.id === 'patch')!.timeoutRealMs).toBeGreaterThanOrEqual(90 * REAL_S);
   });
 
+  it('D-322: every step the terminal can do waits at least 90 s; the evidence step is one of them', () => {
+    const terminal = TRAINING_SCRIPT.filter((s) => s.terminal).map((s) => s.teach.id);
+    expect(terminal).toEqual(expect.arrayContaining(['flag', 'block', 'evidence']));
+    for (const s of TRAINING_SCRIPT.filter((x) => x.terminal)) expect(s.timeoutRealMs, s.teach.id).toBeGreaterThanOrEqual(90 * REAL_S);
+  });
+
+  it('D-322 (KI-320): a terminal step never times out while the prompt is busy, still ends on its action, and times out after the grace once left', () => {
+    /** Runs a diligent player up to the evidence step, then holds it: `typing` decides the prompt's state each frame. */
+    const toEvidence = (e: Engine) => {
+      const act = diligent(e);
+      e.beginShift();
+      let real = 0;
+      while (real < 10 * 60 * REAL_S) {
+        e.advance(FRAME);
+        real += FRAME;
+        const v = e.training()!;
+        if (v.state === 'teach' && v.step.id === 'evidence') return;
+        if (v.state === 'teach' && Math.round(real / FRAME) % 10 === 0) act(v.step.id);
+      }
+      throw new Error('never reached the evidence step');
+    };
+    const evidence = TRAINING_SCRIPT.find((s) => s.teach.id === 'evidence')!;
+
+    // typing the whole time, well past the timeout, then pressing Enter: ends by the action
+    const a = new Engine({ scenario: 'training' });
+    toEvidence(a);
+    a.trainingTyping(true);
+    for (let real = 0; real < evidence.timeoutRealMs + 60 * REAL_S; real += FRAME) a.advance(FRAME);
+    expect(a.training()).toMatchObject({ state: 'teach' });
+    a.act({ type: 'DEF-05', name: 'drill' });
+    a.advance(FRAME);
+    expect(eventsOfKind(a.world, 'training-step-done').find((x) => x.step === 'evidence')!.by).toBe('action');
+
+    // left the terminal past the timeout: the step waits out the grace, then times out
+    const b = new Engine({ scenario: 'training' });
+    toEvidence(b);
+    b.trainingTyping(true);
+    for (let real = 0; real < evidence.timeoutRealMs + 5 * REAL_S; real += FRAME) b.advance(FRAME);
+    b.trainingTyping(false);
+    for (let real = 0; real < TRAINING_TUNING.typingGraceRealMs - 2 * REAL_S; real += FRAME) b.advance(FRAME);
+    expect(b.training()).toMatchObject({ state: 'teach' });
+    for (let real = 0; real < 3 * REAL_S; real += FRAME) b.advance(FRAME);
+    expect(eventsOfKind(b.world, 'training-step-done').find((x) => x.step === 'evidence')!.by).toBe('timeout');
+
+    // the real game ignores the call
+    const real = new Engine({ seed: 1, difficulty: 'easy' });
+    real.trainingTyping(true);
+    expect(real.world.training).toBeUndefined();
+  });
+
   it('the drill has no decision timer (SYS-25, D-261): a trainee who waits on every step misses nothing and the countdown never shows', () => {
     const e = new Engine({ scenario: 'training' });
     play(e, () => undefined); // nobody acts: every step runs to its timeout
@@ -187,14 +237,14 @@ describe('the training shift (SYS-24, D-236)', { timeout: WHOLE_RUN_TIMEOUT_MS }
     expect(after.length).toBeGreaterThan(0);
   });
 
-  it('a do-nothing player: each step after the room advances on its timeout and the drill completes in under seven real minutes', () => {
+  it('a do-nothing player: each step after the room advances on its timeout and the drill completes in under eleven real minutes', () => {
     const e = new Engine({ scenario: 'training' });
     const real = play(e);
     const done = eventsOfKind(e.world, 'training-step-done');
     expect(done.map((x) => x.step)).toEqual(TRAINING_STEPS.map((s) => s.id));
     expect(done[0]!.by).toBe('action'); // the first alert opens by itself: the room needs no act
     expect(done.slice(1).every((x) => x.by === 'timeout')).toBe(true);
-    expect(real).toBeLessThan(7 * 60 * REAL_S);
+    expect(real).toBeLessThan(11 * 60 * REAL_S); // D-322: the terminal steps wait 90-120 s
     expect(e.world.souls.stolen.length).toBeGreaterThan(0); // the meters move so they are seen
     expect(e.world.souls.stolen.length).toBeLessThanOrEqual(Math.ceil(e.world.souls.total * 0.1));
     expect(e.world.heartbeat).toBeGreaterThan(0);
