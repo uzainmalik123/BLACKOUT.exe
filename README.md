@@ -53,7 +53,7 @@ Four principles shape the design:
 | | |
 |---|---|
 | **Live game** | **<https://blackout-exe.fly.dev/>** (a desktop browser at least 1024 px wide) |
-| **Demo video** | Coming soon on YouTube <!-- DEMO VIDEO: replace this line with the YouTube link, e.g. [![Watch the demo](https://img.youtube.com/vi/VIDEO_ID/maxresdefault.jpg)](https://www.youtube.com/watch?v=VIDEO_ID) --> |
+| **Demo video** | https://www.youtube.com/watch?v=7cmiPy8tB1s |
 
 > The game is designed for desktop. On a phone, the curtains open just far enough to reveal Death's eyes, and the player is turned away at the door.
 
