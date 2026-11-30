@@ -10,8 +10,11 @@
 
 import { GlyphAtlas, codes, edgeChar, strokeChar } from '../shared/atlas';
 import { clamp, hash2, lerp, mulberry32 } from './curtain';
+import { rowMode, rowPhase, rowThresholds, stripTop } from './strips';
 
 const DU = 100; // design units across
+/** Rows the sheen can light at once (it spans six) plus room to move on. */
+const SHEEN_SLOTS = 10;
 const DV = 130; // design units down
 const EYES = [
   { x: 38.6, y: 49.6 },
@@ -78,6 +81,18 @@ export class DeathArt {
   private baseColor = new Int16Array(0);
   private brightColor = new Int16Array(0);
   private thr = new Float32Array(0);
+  /**
+   * Each row of the portrait stamped once (D-311): `strips` holds every row in its plain colours, `sheens` the few
+   * rows the sheen is passing over, so a frame copies about a hundred strips instead of stamping ten thousand
+   * characters. Rows torn by a glitch or half revealed are still stamped character by character.
+   */
+  private strips: HTMLCanvasElement | null = null;
+  private sheens: HTMLCanvasElement | null = null;
+  private sheenRows: number[] = [];
+  private stripH = 0;
+  private dpr = 1;
+  private thrMin = new Float32Array(0);
+  private thrMax = new Float32Array(0);
   private eyeColors: Record<string, number> = {};
   private crimson = 0;
   private blood = 0;
@@ -102,6 +117,7 @@ export class DeathArt {
     this.cw = this.ch * 0.6;
     this.cols = Math.round(this.width / this.cw);
     this.rows = Math.round(this.height / this.ch);
+    this.dpr = dpr;
     this.canvas.width = Math.ceil(this.cols * this.cw * dpr);
     this.canvas.height = Math.ceil(this.rows * this.ch * dpr);
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -216,6 +232,63 @@ export class DeathArt {
         this.brightColor[k] = p[Math.min(li + 1, p.length - 1)]!;
       }
     }
+    const th = rowThresholds(this.thr, this.baseColor, cols, rows);
+    this.thrMin = th.min;
+    this.thrMax = th.max;
+    this.buildStrips();
+  }
+
+  /** Stamps every row once onto its strip, at the sub-pixel phase it has on screen. */
+  private buildStrips(): void {
+    const atlas = this.atlas;
+    if (!atlas) return;
+    const { rows, dpr } = this;
+    // room for a character's full sprite, even, so the stamping point sits on a whole pixel plus the row's phase
+    this.stripH = 2 * Math.ceil((atlas.sh * dpr) / 2) + 2;
+    const make = (n: number) => {
+      const c = document.createElement('canvas');
+      c.width = this.canvas.width;
+      c.height = n * this.stripH;
+      return c;
+    };
+    this.strips = make(rows);
+    this.sheens = make(SHEEN_SLOTS);
+    this.sheenRows = new Array<number>(SHEEN_SLOTS).fill(-1);
+    for (let r = 0; r < rows; r++) this.stampRow(this.strips, r, r, this.baseColor);
+  }
+
+  private stampRow(into: HTMLCanvasElement, slot: number, src: number, colors: Int16Array): void {
+    const atlas = this.atlas;
+    const g = into.getContext('2d');
+    if (!atlas || !g) return;
+    const { cols, cw, ch, dpr, stripH } = this;
+    const top = slot * stripH;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, top, into.width, stripH);
+    g.save();
+    g.beginPath();
+    g.rect(0, top, into.width, stripH);
+    g.clip();
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const y = (top + stripH / 2 + rowPhase(src, ch, dpr)) / dpr;
+    for (let c = 0; c < cols; c++) {
+      const k = src * cols + c;
+      if (this.baseColor[k]! < 0) continue;
+      atlas.draw(g, this.baseCode[k]!, colors[k]!, (c + 0.5) * cw, y);
+    }
+    g.restore();
+  }
+
+  /** The slot in `sheens` holding row `src` lit by the sheen, stamping it if it isn't there. */
+  private sheenSlot(src: number): number {
+    let s = this.sheenRows.indexOf(src);
+    if (s >= 0) return s;
+    // reuse the slot of the row furthest from this one: the sheen only moves on
+    s = 0;
+    for (let i = 1; i < SHEEN_SLOTS; i++) if (Math.abs(this.sheenRows[i]! - src) > Math.abs(this.sheenRows[s]! - src)) s = i;
+    if (this.sheens) this.stampRow(this.sheens, s, src, this.brightColor);
+    this.sheenRows[s] = src;
+    return s;
   }
 
   render(p: DeathParams): void {
@@ -258,12 +331,26 @@ export class DeathArt {
       srcRow[r] = Math.round(cy + (r - cy) / breath);
     }
 
+    const strips = this.strips;
+    const half = this.stripH / 2;
     for (let r = 0; r < rows; r++) {
       const sr = srcRow[r]!;
       if (sr < 0 || sr >= rows) continue;
       const shift = shifts[r]!;
       const inTear = p.tear !== null && r >= p.tear.r0 && r <= p.tear.r1;
       const sheen = Math.abs(r - sheenRow) < 3;
+      const mode = rowMode(gate, this.thrMin[sr]!, this.thrMax[sr]!);
+      if (mode === 'skip') continue;
+      if (mode === 'strip' && !inTear && strips && this.sheens) {
+        const src = sheen ? this.sheens : strips;
+        const slot = sheen ? this.sheenSlot(sr) : sr;
+        const dpr = this.dpr;
+        const w = src.width;
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.drawImage(src, 0, slot * this.stripH, w, this.stripH, Math.round(shift * cw * dpr), stripTop(r, sr, ch, dpr, half), w, this.stripH);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        continue;
+      }
       const y = (r + 0.5) * ch;
       for (let c = 0; c < cols; c++) {
         const sc = c - shift;

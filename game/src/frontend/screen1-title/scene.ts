@@ -32,6 +32,7 @@ import {
 } from './curtain';
 import { DeathArt } from './death';
 import { HandArt } from './hands';
+import { SCAN_PERIOD, deviceTile, deviceTileSize, paintEdgeTints, paintVignette, scanOffset, scanTile, tintBands } from './overlays';
 import { TitleArt } from './titleArt';
 
 export type Selection = 'enter' | 'exit';
@@ -76,6 +77,14 @@ interface Bit {
   scale: number;
 }
 
+/** A cloth's shadowed band, blurred once for one torn edge, at whole device pixels. */
+interface ClothBand {
+  edge: Float64Array;
+  canvas: HTMLCanvasElement;
+  x: number;
+  y: number;
+}
+
 interface Thread {
   v: number;
   snap: number;
@@ -89,6 +98,9 @@ const BIN = codes('01');
 const DUST = codes('.`*+01:');
 const SLEEVE_CH = codes('/\\|=-:.');
 const ease = (t: number) => t * t * (3 - 2 * t);
+/** css px each side of the cloth's torn edge where its shadow can show: its 10 px offset plus the blur's reach. */
+const CLOTH_BAND = 80;
+const sameEdge = (a: Float64Array, b: Float64Array): boolean => a.length === b.length && a.every((v, i) => v === b[i]);
 
 export class CurtainScene {
   private readonly ctx: CanvasRenderingContext2D;
@@ -150,6 +162,19 @@ export class CurtainScene {
   private shadow: HTMLCanvasElement | null = null;
   private scan: CanvasPattern | null = null;
   private grain: CanvasPattern | null = null;
+  /** The torn edge of each cloth this frame, and its shadowed band as last blurred (D-312). */
+  private clothEdge = { L: new Float64Array(0), R: new Float64Array(0) };
+  private clothBands: { L: ClothBand | null; R: ClothBand | null } = { L: null, R: null };
+  /** The scanlines and both vignettes as one layer at the canvas's own size, made on resize (D-312, D-314). */
+  private screenLayer: HTMLCanvasElement | null = null;
+  /** The stylesheet's drifting scanlines and its edge tints, now painted here (D-314). */
+  private driftScan: CanvasPattern | null = null;
+  /** The two patterns again at device resolution, filled unscaled (null where the dpr makes that inexact). */
+  private driftScanDev: CanvasPattern | null = null;
+  private grainDev: { pattern: CanvasPattern; size: number } | null = null;
+  private tints: HTMLCanvasElement | null = null;
+  /** Each tagline letter's glow, blurred once (D-312); the letters themselves are still drawn as text. */
+  private glows = new Map<string, { canvas: HTMLCanvasElement; ox: number; oy: number }>();
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -274,6 +299,9 @@ export class CurtainScene {
         corruptUntil: -1,
       }));
     this.strands = { L: [...make(true), ...make(false)], R: [...make(true), ...make(false)] };
+    const clothPts = Math.floor((H + 40) / 10) + 1;
+    this.clothEdge = { L: new Float64Array(clothPts), R: new Float64Array(clothPts) };
+    this.clothBands = { L: null, R: null };
     this.edgeL = new Float32Array(Math.ceil(H / this.edgeStep) + 3);
     this.edgeR = new Float32Array(this.edgeL.length);
 
@@ -307,6 +335,7 @@ export class CurtainScene {
     });
 
     this.dust = Array.from({ length: 80 }, () => this.newDust(rnd, true));
+    this.glows.clear();
     this.buildOverlays();
   }
 
@@ -363,6 +392,39 @@ export class CurtainScene {
       gc.putImageData(img, 0, 0);
     }
     this.grain = this.ctx.createPattern(gr, 'repeat');
+    const grDev = deviceTile(gr, this.dpr);
+    const grPat = grDev && this.ctx.createPattern(grDev, 'repeat');
+    this.grainDev = grDev && grPat ? { pattern: grPat, size: grDev.width } : null;
+
+    // All three are black laid over at some opacity, so one layer made of them darkens exactly as they do in turn
+    // (and in any order, so the stylesheet's vignette, once over everything, can join them); drawn at the canvas's
+    // own size it is a single unscaled copy a frame instead of a pattern fill and two stretches.
+    const layer = document.createElement('canvas');
+    layer.width = this.canvas.width;
+    layer.height = this.canvas.height;
+    const lg = layer.getContext('2d');
+    if (lg) {
+      lg.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      const scan = lg.createPattern(line, 'repeat');
+      if (scan) {
+        lg.fillStyle = scan;
+        lg.fillRect(0, 0, W, H);
+      }
+      lg.drawImage(v, 0, 0, W, H);
+      paintVignette(lg, W, H);
+      this.screenLayer = layer;
+    } else this.screenLayer = null;
+
+    const tile = scanTile();
+    this.driftScan = this.ctx.createPattern(tile, 'repeat');
+    const tileDev = deviceTileSize(SCAN_PERIOD, this.dpr) === null ? null : scanTile(this.dpr);
+    this.driftScanDev = tileDev && this.ctx.createPattern(tileDev, 'repeat');
+    const tints = document.createElement('canvas');
+    tints.width = this.canvas.width;
+    tints.height = this.canvas.height;
+    const tg = tints.getContext('2d');
+    if (tg) paintEdgeTints(tg, tints.width, tints.height, this.dpr);
+    this.tints = tg ? tints : null;
   }
 
   private newDust(rnd: () => number, anywhere: boolean): Bit {
@@ -721,7 +783,17 @@ export class CurtainScene {
       ctx.fillRect(0, g.y, W, g.h);
       ctx.globalCompositeOperation = 'source-over';
     }
-    if (this.grain) {
+    if (this.grainDev) {
+      // the same grain from its device-resolution tile, unscaled (D-312); its jump lands on a whole device pixel
+      const n = this.grainDev.size;
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, Math.round(((Math.random() * 160) | 0) * dpr), Math.round(((Math.random() * 160) | 0) * dpr));
+      ctx.globalCompositeOperation = 'overlay';
+      ctx.globalAlpha = 0.07;
+      ctx.fillStyle = this.grainDev.pattern;
+      ctx.fillRect(-n, -n, this.canvas.width + n, this.canvas.height + n);
+      ctx.restore();
+    } else if (this.grain) {
       ctx.save();
       ctx.globalCompositeOperation = 'overlay';
       ctx.globalAlpha = 0.07;
@@ -730,15 +802,45 @@ export class CurtainScene {
       ctx.fillRect(-160, -160, W + 160, H + 160);
       ctx.restore();
     }
-    if (this.scan) {
-      ctx.fillStyle = this.scan;
-      ctx.fillRect(0, 0, W, H);
+    if (this.screenLayer) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(this.screenLayer, 0, 0);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    } else {
+      if (this.scan) {
+        ctx.fillStyle = this.scan;
+        ctx.fillRect(0, 0, W, H);
+      }
+      if (this.vignette) ctx.drawImage(this.vignette, 0, 0, W, H);
+      paintVignette(ctx, W, H);
     }
-    if (this.vignette) ctx.drawImage(this.vignette, 0, 0, W, H);
 
     if (this.phase === 'entering') {
       ctx.fillStyle = `rgba(0,0,0,${smoothstep(0.9, 1.55, this.phaseT)})`;
       ctx.fillRect(0, 0, W, H);
+    }
+
+    // what the stylesheet used to lay over the canvas (D-314): its scanlines, drifting down, then the edge tints on top
+    if (this.driftScanDev) {
+      const off = Math.round(scanOffset(t, dpr, this.opts.reducedMotion) * dpr);
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, off);
+      ctx.fillStyle = this.driftScanDev;
+      ctx.fillRect(0, -off, this.canvas.width, this.canvas.height);
+      ctx.restore();
+    } else if (this.driftScan) {
+      const off = scanOffset(t, dpr, this.opts.reducedMotion);
+      ctx.save();
+      ctx.translate(0, off);
+      ctx.fillStyle = this.driftScan;
+      ctx.fillRect(0, -off, W, H);
+      ctx.restore();
+    }
+    if (this.tints) {
+      // only the edges have any tint: copy the four bands, not the clear middle
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      for (const [x, y, w, h] of tintBands(this.canvas.width, this.canvas.height, dpr)) ctx.drawImage(this.tints, x, y, w, h, x, y, w, h);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
   }
 
@@ -806,9 +908,6 @@ export class CurtainScene {
     for (const [n, line] of [l1, l2].entries()) {
       ctx.font = line.font;
       ctx.fillStyle = line.color;
-      ctx.shadowColor = line.glow;
-      // tight glows keep the letters crisp
-      ctx.shadowBlur = line.size * 0.3;
       const mid = line.text.length / 2;
       const lineA = clamp(a * 1.5 - n * 0.35);
       for (let i = 0; i < line.text.length; i++) {
@@ -819,12 +918,56 @@ export class CurtainScene {
         if (stagger <= 0) continue;
         const flicker = n === 1 ? 0.9 + 0.1 * Math.sin(this.t * 7 + i * 1.3) : 1;
         ctx.globalAlpha = stagger * flicker;
-        ctx.fillText(ch, line.xs[i]!, (n === 0 ? y1 : y2) + (1 - stagger) * 6);
+        const ly = n === 0 ? y1 : y2;
+        // the glow first, then the letter over it: what a canvas shadow does, without blurring every frame
+        const glow = this.letterGlow(n, i, ly);
+        if (glow) ctx.drawImage(glow.canvas, line.xs[i]! - glow.ox, ly + (1 - stagger) * 6 - glow.oy, glow.canvas.width / this.dpr, glow.canvas.height / this.dpr);
+        ctx.fillText(ch, line.xs[i]!, ly + (1 - stagger) * 6);
       }
     }
-    ctx.shadowBlur = 0;
-    ctx.shadowColor = 'transparent';
     ctx.globalAlpha = 1;
+  }
+
+  /**
+   * A tagline letter's glow alone, as the canvas would blur it under the letter: drawn once per letter on its own
+   * canvas, at the letter's resting position's sub-pixel phase so the copy lands on whole device pixels.
+   */
+  private letterGlow(n: number, i: number, y: number): { canvas: HTMLCanvasElement; ox: number; oy: number } | null {
+    const line = this.tagline[n];
+    if (!line) return null;
+    const key = `${n}:${i}:${y}`;
+    const had = this.glows.get(key);
+    if (had) return had;
+    const { dpr } = this;
+    const blur = line.size * 0.3; // tight glows keep the letters crisp
+    const pad = Math.ceil(blur * 2) + 2; // device px: the blur's reach
+    const g0 = this.ctx;
+    g0.font = line.font;
+    const w = g0.measureText(line.text[i]!).width;
+    const c = document.createElement('canvas');
+    // whole device pixels left of and above the letter's origin, plus its sub-pixel phase
+    const fx = line.xs[i]! * dpr - Math.floor(line.xs[i]! * dpr);
+    const fy = y * dpr - Math.floor(y * dpr);
+    const ox = Math.ceil(pad + line.size * 0.4 * dpr);
+    const oy = Math.ceil(pad + line.size * 1.1 * dpr);
+    c.width = Math.ceil(ox + w * dpr + line.size * 0.4 * dpr + pad + 1);
+    c.height = Math.ceil(oy * 2 + 1);
+    const g = c.getContext('2d');
+    if (!g) return null;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.font = line.font;
+    g.textBaseline = 'middle';
+    g.textAlign = 'left';
+    g.fillStyle = line.color;
+    g.shadowColor = line.glow;
+    g.shadowBlur = blur;
+    // the letter itself lands far off the canvas; only its shadow falls on it
+    const away = c.width + 100;
+    g.shadowOffsetX = away;
+    g.fillText(line.text[i]!, (ox + fx - away) / dpr, (oy + fy) / dpr);
+    const made = { canvas: c, ox: (ox + fx) / dpr, oy: (oy + fy) / dpr };
+    this.glows.set(key, made);
+    return made;
   }
 
   private drawLoose(f: CurtainFrame): void {
@@ -875,19 +1018,29 @@ export class CurtainScene {
     const vel = this.motion.vel;
     for (const side of [-1, 1] as Side[]) {
       // the dark cloth behind the code hides whatever is behind it
-      ctx.save();
-      ctx.fillStyle = '#000';
-      ctx.shadowColor = 'rgba(0,0,0,0.95)';
-      ctx.shadowBlur = 28;
-      ctx.shadowOffsetX = -side * 10;
-      ctx.beginPath();
+      const cloth = new Path2D();
       const outer = side < 0 ? -20 : W + 20;
-      ctx.moveTo(outer, -20);
-      for (let y = -20; y <= H + 20; y += 10) ctx.lineTo(strandX(f, side, 1, y) - side * 3, y);
-      ctx.lineTo(outer, H + 20);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
+      cloth.moveTo(outer, -20);
+      let lo = Infinity;
+      let hi = -Infinity;
+      const edge = side < 0 ? this.clothEdge.L : this.clothEdge.R;
+      for (let i = 0, y = -20; y <= H + 20; y += 10, i++) {
+        const x = strandX(f, side, 1, y) - side * 3;
+        edge[i] = x;
+        cloth.lineTo(x, y);
+        if (x < lo) lo = x;
+        if (x > hi) hi = x;
+      }
+      cloth.lineTo(outer, H + 20);
+      cloth.closePath();
+      const band = this.clothBand(side, cloth, edge, lo, hi);
+      if (band) {
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.drawImage(band.canvas, band.x, band.y);
+        ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      }
+      ctx.fillStyle = '#000';
+      ctx.fill(cloth);
     }
 
     ctx.globalCompositeOperation = 'lighter';
@@ -944,6 +1097,34 @@ export class CurtainScene {
     }
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
+  }
+
+  /**
+   * The dark cloth with its shadow, in the band along its torn edge where the shadow shows: past the band on the
+   * cloth's side the cloth covers the shadow, past it on the gap's side the shadow has faded out. The blur is
+   * redone only when the edge moves; once the curtains are open it is one unscaled copy a frame (D-312).
+   */
+  private clothBand(side: Side, cloth: Path2D, edge: Float64Array, lo: number, hi: number): ClothBand | null {
+    const key = side < 0 ? 'L' : 'R';
+    const had = this.clothBands[key];
+    if (had && sameEdge(had.edge, edge)) return had;
+    const { dpr, H } = this;
+    const x = Math.floor((lo - CLOTH_BAND) * dpr);
+    const y = Math.floor(-20 * dpr);
+    const c = had?.canvas ?? document.createElement('canvas');
+    c.width = Math.max(1, Math.ceil((hi + CLOTH_BAND) * dpr) - x);
+    c.height = Math.ceil((H + 20) * dpr) - y;
+    const g = c.getContext('2d');
+    if (!g) return null;
+    g.setTransform(dpr, 0, 0, dpr, -x, -y);
+    g.fillStyle = '#000';
+    g.shadowColor = 'rgba(0,0,0,0.95)';
+    g.shadowBlur = 28;
+    g.shadowOffsetX = -side * 10;
+    g.fill(cloth);
+    const band = { edge: Float64Array.from(edge), canvas: c, x, y };
+    this.clothBands[key] = band;
+    return band;
   }
 
   private drawHand(f: CurtainFrame, side: Side): void {

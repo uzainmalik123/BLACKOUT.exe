@@ -157,7 +157,7 @@ export function MenuScreen({ title, initialDifficulty = 'medium', onStart, onBac
     <div className={`ms-root${leaving ? ` leaving ${leaving}` : ''}`}>
       <canvas ref={canvasRef} className="ms-canvas" aria-hidden="true" />
       <canvas ref={fxRef} className="ms-canvas ms-fx" aria-hidden="true" />
-      <div className="ms-grain" aria-hidden="true" />
+      {/* the film grain is painted on the fx canvas (grain.ts, D-315) */}
       <div className="ms-vignette" aria-hidden="true" />
       <div className="ms-scanlines" aria-hidden="true" />
 

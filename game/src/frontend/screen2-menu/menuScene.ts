@@ -2,7 +2,8 @@
 // The mist is the light; the dead tree, the brambles and she are darkness carved out of it. A character grid is
 // composed from the layers 24 times a second (fog, her, ground, trunk, limbs, brambles, ground mist) and drawn
 // straight onto the page's canvas (only the cells that changed); her eyes, the logo and its blood live on a second, transparent
-// canvas above it, redrawn every frame in the small areas they cover. Nothing full-screen happens per frame.
+// canvas above it, redrawn every frame in the small areas they cover; once the film grain is in (D-315) that canvas
+// carries it too and is redrawn whole each frame, which costs Firefox less than the grain as a layer of its own.
 // The menu itself is real text in MenuScreen.tsx; this only draws, and reports when the lunge or the exit ends.
 
 import type { Difficulty } from '../../rules/vocabulary';
@@ -10,6 +11,7 @@ import { FACES, GlyphAtlas, MONO, codes, strokeChar } from '../shared/atlas';
 import { clamp, hash2, lerp, mulberry32, smoothstep } from '../shared/math';
 import { CoverLayer, NoiseField } from './field';
 import { Forest } from './forest';
+import { GRAIN_OPACITY, grainOrigin, grainTile } from './grain';
 import { Haunt } from './haunt';
 import { LogoArt } from './logoArt';
 import { Wraith, type WraithPose } from './wraith';
@@ -64,6 +66,8 @@ export class MenuScene {
   private readonly fxc: CanvasRenderingContext2D;
   /** What the overlay drew last frame (css px), cleared before the next. */
   private dirty: Array<[number, number, number, number]> = [];
+  /** The film grain's tile at device resolution, once it has loaded (D-315). */
+  private grain: { pattern: CanvasPattern; dpr: number } | null = null;
   private W = 0;
   private H = 0;
   private dpr = 1;
@@ -181,6 +185,13 @@ export class MenuScene {
     this.fx.style.height = `${H}px`;
     this.fxc.setTransform(dpr, 0, 0, dpr, 0, 0);
     this.dirty = [];
+    if (this.grain?.dpr !== dpr) {
+      this.grain = null;
+      void grainTile(dpr).then((tile) => {
+        const pattern = tile && this.alive && this.dpr === dpr ? this.fxc.createPattern(tile, 'repeat') : null;
+        if (pattern) this.grain = { pattern, dpr };
+      });
+    }
 
     this.ch = clamp(H / 74, 10, 16);
     this.cw = this.ch * 0.56;
@@ -634,9 +645,10 @@ export class MenuScene {
       this.drawGrid();
     }
 
-    // the overlay: wipe only what was drawn last frame
+    // the overlay: wipe only what was drawn last frame (all of it once the grain covers it)
     const fx = this.fxc;
-    for (const [x, y, w, h] of this.dirty) fx.clearRect(x, y, w, h);
+    if (this.grain) fx.clearRect(0, 0, W, H);
+    else for (const [x, y, w, h] of this.dirty) fx.clearRect(x, y, w, h);
     this.dirty = [];
 
     // the logo, top left over the dark, bleeding
@@ -653,6 +665,22 @@ export class MenuScene {
     }
 
     this.drawEyes();
+    this.drawGrain();
+  }
+
+  /** The film grain over the logo, her eyes and the forest below, as the stylesheet laid it (D-315). */
+  private drawGrain(): void {
+    const g = this.grain;
+    if (!g) return;
+    const fx = this.fxc;
+    const { W, H, dpr } = this;
+    const o = grainOrigin(this.t, W, H, this.opts.reducedMotion);
+    fx.save();
+    fx.setTransform(1, 0, 0, 1, Math.round(o.x * dpr), Math.round(o.y * dpr));
+    fx.globalAlpha = GRAIN_OPACITY;
+    fx.fillStyle = g.pattern;
+    fx.fillRect(-Math.round(o.x * dpr), -Math.round(o.y * dpr), this.fx.width, this.fx.height);
+    fx.restore();
   }
 
   private drawEyes(): void {

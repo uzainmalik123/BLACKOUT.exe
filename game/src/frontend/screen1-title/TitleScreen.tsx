@@ -138,11 +138,7 @@ export function TitleScreen({ title, onEnterSystem, onExit }: TitleScreenProps) 
   return (
     <div className="ts-root" data-phase={gate ? 'gate' : ui.phase}>
       <canvas ref={canvasRef} className="ts-canvas" aria-hidden="true" />
-
-      {/* Cinematic overlays — purely visual, aria-hidden */}
-      <div className="ts-overlay-vignette"  aria-hidden="true" />
-      <div className="ts-overlay-scanlines" aria-hidden="true" />
-      <div className="ts-overlay-aberration" aria-hidden="true" />
+      {/* the vignette, drifting scanlines and edge tints are painted on the canvas (scene.ts, overlays.ts; D-314) */}
 
       <h1 className="ts-sr">{title}</h1>
       <p className="ts-sr">{TAGLINE.join(' ')}</p>
