@@ -7,6 +7,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { TrainingView } from '../../engine/training';
 import { anchorTarget, calloutAt, marksFor, openWords, suspectIp, suspectLine, type Rect } from './coachPlan';
+import { CommandText } from './Chip';
 import type { Run } from './run';
 import type { ToolId } from './windows';
 
@@ -129,7 +130,9 @@ export function Coach({ run, view, open, onHold, onPin }: CoachProps) {
           Drill · step {view.step.step} of 6{marks.length > 1 && !done ? ` · ${at + 1}/${marks.length}` : ''}
         </small>
         {!done && opens && <p className="pl-coach-open">{openWords(opens)}</p>}
-        <p className="pl-coach-text">{text}</p>
+        <p className="pl-coach-text">
+          <CommandText text={text} fill={{ ip }} />
+        </p>
         {!done && suspect && <code className="pl-coach-line">{suspect.text}</code>}
         {done ? null : reading ? (
           <span className="pl-lesson-row">

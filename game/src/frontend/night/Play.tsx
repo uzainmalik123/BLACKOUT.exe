@@ -17,6 +17,8 @@ import { DIAL } from '../shared/dial';
 import { ConsolePanel, type ConsoleId } from './Consoles';
 import { Feed, Logs, metersOf, type Meters, type Toast } from './Desk';
 import { Coach } from './Coach';
+import { CommandText, CommandsContext, type Commands } from './Chip';
+import { suggestionsFor } from './suggest';
 import { Dock, FloatWindow } from './Dock';
 import { Battle, battleOf, gateAt, type FxKind, type GateId } from './battle';
 import { firstAlertCard, gateHover, gateTitle } from './firstAlert';
@@ -321,12 +323,28 @@ export function Play({ toasts, ...p }: PlayProps) {
     if (id === 'files') return p.onFiles();
     setWins((s) => toggleTool(s, id, view()));
   };
-  /** Kiro's drafted line, or an address, into the terminal's prompt (the player still presses Enter). */
-  const insert = (text: string) => {
-    setCmd((c) => (c && !c.endsWith(' ') ? `${c} ${text}` : c + text));
+  /** D-320: a command chip's "Put in terminal": the prompt holds that command, the terminal opens and takes the keyboard; the player presses Enter. */
+  const put = (text: string) => {
+    setCmd(text);
+    setHi(-1);
     openWin('terminal');
-    window.setTimeout(() => input.current?.focus(), 0);
+    window.setTimeout(() => {
+      const el = input.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+    }, 0);
   };
+  // D-320: chips have Copy and Put in terminal on Easy, Medium and in the drill; Insanity shows their text only
+  const commands: Commands = { buttons: dial.commandButtons || !!drill, put };
+  // D-321: 2-3 reading commands under the prompt for what is happening now (Easy and Medium)
+  const suggestions = suggestionsFor(w, run.difficulty, drill && !drill.complete ? drill.step.id : undefined);
+  // D-322: the drill's terminal steps never time out while the player is at the prompt (focused, or holding text)
+  const [typing, setTyping] = useState(false);
+  const atTerminal = terminal && (typing || cmd.length > 0);
+  useEffect(() => {
+    if (drill) run.engine.trainingTyping(atTerminal);
+  }, [atTerminal, !!drill]); // eslint-disable-line react-hooks/exhaustive-deps
   const explain = (line: string) => {
     openWin('kiro');
     p.addKiro({ who: 'you', text: `Explain: ${line}` });
@@ -456,7 +474,11 @@ export function Play({ toasts, ...p }: PlayProps) {
         </button>
       </div>
       <div className="pl-term-out" ref={out}>
-        {log.length === 0 && <p className="pl-hint">Type any command the workstation allows (try `help`, or open the cheat sheet on the dock). Click an address, account or file to pick it as a target.</p>}
+        {log.length === 0 && (
+          <p className="pl-hint">
+            <CommandText text="Type any command the workstation allows (try `help`, or open the cheat sheet on the dock). Click an address, account or file to pick it as a target." />
+          </p>
+        )}
         {log.map((e) => (
           <div key={e.id} className="pl-entry">
             <div className="pl-cmd">
@@ -478,6 +500,8 @@ export function Play({ toasts, ...p }: PlayProps) {
           autoComplete="off"
           aria-label="Type a command"
           onChange={(e) => setCmd(e.target.value)}
+          onFocus={() => setTyping(true)}
+          onBlur={() => setTyping(false)}
           onKeyDown={(e) => {
             e.stopPropagation();
             if (e.key === 'Enter' && cmd.trim()) {
@@ -504,6 +528,25 @@ export function Play({ toasts, ...p }: PlayProps) {
           }}
         />
       </div>
+      {suggestions.length > 0 && (
+        <div className="pl-suggest" aria-label="Suggested commands">
+          <span>try</span>
+          {suggestions.map((s) => (
+            <button
+              key={s.cmd}
+              type="button"
+              title={s.cmd}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={(e) => {
+                e.stopPropagation();
+                put(s.cmd);
+              }}
+            >
+              {s.label}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 
@@ -543,6 +586,7 @@ export function Play({ toasts, ...p }: PlayProps) {
   };
 
   return (
+    <CommandsContext.Provider value={commands}>
     <div className={`pl-root has-dock${p.on ? '' : ' is-off'}`}>
       <Dock tools={dockFor(run.difficulty)} open={new Set(wins.open.map((x) => x.id))} lit={lit} hints={hints} frozen={!!frozen} onPick={pick} />
       <header className="pl-top" data-coach="meters">
@@ -683,7 +727,7 @@ export function Play({ toasts, ...p }: PlayProps) {
         <aside className={`pl-kiro mood-${mood}`}>
           <KiroCanvas className="pl-portrait" mood={mood} line={lastKiro?.text ?? situation.kiro} />
           <div className="pl-kiro-name">Kiro</div>
-          <p className={`pl-kiro-line${lastKiro?.urgent ? ' is-urgent' : ''}`}>{asking ? '…' : (lastKiro?.text ?? situation.kiro)}</p>
+          <p className={`pl-kiro-line${lastKiro?.urgent ? ' is-urgent' : ''}`}>{asking ? '…' : <CommandText text={lastKiro?.text ?? situation.kiro} />}</p>
           {lastKiro?.offline && <small className="pl-off">rule-written answer (Kiro offline)</small>}
           {/* her conversation window (drafts, explain, apply on Easy) opens from her column: she is not on the dock (D-270) */}
           <button type="button" className="pl-lesson-again" onClick={() => openWin('kiro')}>
@@ -724,7 +768,7 @@ export function Play({ toasts, ...p }: PlayProps) {
           if (win.id === 'kiro')
             return (
               <FloatWindow key={win.id} {...common} bare>
-                <KiroPanel run={run} lines={p.kiroLines} add={p.addKiro} insert={insert} onClose={close} />
+                <KiroPanel run={run} lines={p.kiroLines} add={p.addKiro} onClose={close} />
               </FloatWindow>
             );
           return (
@@ -803,6 +847,7 @@ export function Play({ toasts, ...p }: PlayProps) {
         </button>
       </footer>
     </div>
+    </CommandsContext.Provider>
   );
 }
 

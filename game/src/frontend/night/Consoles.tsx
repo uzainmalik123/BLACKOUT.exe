@@ -9,6 +9,7 @@ import { useContext, useEffect, useState } from 'react';
 import { PATCH_BY_ID } from '../../content/patches';
 import { FEATURE_DEFAULTS, FEATURES, PATCHES, type Feature, type Patch, type PlayerAction, type WafRule } from '../../rules/vocabulary';
 import { DIAL } from '../shared/dial';
+import { Chip } from './Chip';
 import type { Run } from './run';
 import { Freeze, LockNote } from './Tools';
 import { clockAt } from './words';
@@ -385,7 +386,11 @@ function Backups({ run, act, easy }: P & { easy: boolean }) {
             ))}
           </ul>
         )}
-        {!easy && <p className="ns-note">Snapshots are taken from the terminal: tar czf /evidence/&lt;name&gt;.tgz /var/log …</p>}
+        {!easy && (
+          <p className="ns-note">
+            Snapshots are taken from the terminal: <Chip cmd={`tar czf /evidence/evidence-${w.evidence.length + 1}.tgz /var/log`} />
+          </p>
+        )}
       </div>
     </div>
   );

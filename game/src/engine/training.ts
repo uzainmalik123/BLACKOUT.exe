@@ -33,6 +33,11 @@ export interface TrainingScriptStep {
   timeoutRealMs: number;
   /** D-280 (KI-270): while this holds the step never times out (the search patch still deploying). */
   busy?: (world: World) => boolean;
+  /**
+   * D-322 (KI-320): the terminal can do this step. Its timeout is at least 90 real s, and it never times out while the
+   * player is at the terminal (`engine.trainingTyping`) or within `typingGraceRealMs` of leaving it.
+   */
+  terminal?: boolean;
   /** Real ms the step's `done` line shows (its move still playing) before the next step starts. */
   tailRealMs: number;
 }
@@ -55,18 +60,18 @@ const SCAN = { move: 'ATK-01', variant: 'a' } as const; // loud: ffuf, its own u
 const GUESS = { move: 'ATK-04', variant: 'a' } as const; // loud: hydra
 const DUMP = { move: 'ATK-08', variant: 'c', once: true } as const; // loud: sqlmap probing, then a fast dump
 
-/** SYS-24: the script, one step per TRAINING_STEPS entry, in order. Times are _(tune)_; D-280 made them short. */
+/** SYS-24: the script, one step per TRAINING_STEPS entry, in order. Times are _(tune)_; D-280 made them short, D-322 gave the terminal steps 90 s and more. */
 export const TRAINING_SCRIPT: readonly TrainingScriptStep[] = [
   { teach: teach('room'), move: SCAN, startsOn: 'step', leadInRealMs: 3 * S, waitFor: (w) => w.incident.declaredAt !== undefined, timeoutRealMs: 60 * S, tailRealMs: 1.5 * S },
-  { teach: teach('flag'), move: SCAN, startsOn: 'step', leadInRealMs: 0, waitFor: (w) => w.flags.some((f) => f.confirmedAt !== undefined), timeoutRealMs: 45 * S, tailRealMs: 1.5 * S },
-  { teach: teach('block'), move: SCAN, startsOn: 'step', leadInRealMs: 0, waitFor: (w) => { const d = drillAddresses(w); return w.firewall.blocked.some((ip) => d.has(ip)); }, timeoutRealMs: 35 * S, tailRealMs: 1.5 * S },
+  { teach: teach('flag'), move: SCAN, startsOn: 'step', leadInRealMs: 0, waitFor: (w) => w.flags.some((f) => f.confirmedAt !== undefined), timeoutRealMs: 90 * S, terminal: true, tailRealMs: 1.5 * S },
+  { teach: teach('block'), move: SCAN, startsOn: 'step', leadInRealMs: 0, waitFor: (w) => { const d = drillAddresses(w); return w.firewall.blocked.some((ip) => d.has(ip)); }, timeoutRealMs: 90 * S, terminal: true, tailRealMs: 1.5 * S },
   { teach: teach('rate-limit'), move: GUESS, startsOn: 'alert', leadInRealMs: 0, waitFor: (w) => w.waf.some((r) => JSON.stringify(r) === JSON.stringify(LOGIN_RATE_LIMIT)), timeoutRealMs: 45 * S, tailRealMs: 1.5 * S },
   { teach: teach('search-off'), move: DUMP, startsOn: 'alert', leadInRealMs: 0, waitFor: (w) => !w.features.search, timeoutRealMs: 90 * S, tailRealMs: 1.5 * S },
   {
     teach: teach('patch'), startsOn: 'step', leadInRealMs: 0, waitFor: (w) => w.patches.applied.includes('search'),
     timeoutRealMs: 90 * S, busy: (w) => w.patches.pending.some((p) => p.patch === 'search'), tailRealMs: 1.5 * S, // KI-270: a deploy takes 40 real s
   },
-  { teach: teach('evidence'), startsOn: 'step', leadInRealMs: 0, waitFor: (w) => w.evidence.length > 0, timeoutRealMs: 30 * S, tailRealMs: 1.5 * S },
+  { teach: teach('evidence'), startsOn: 'step', leadInRealMs: 0, waitFor: (w) => w.evidence.length > 0, timeoutRealMs: 120 * S, terminal: true, tailRealMs: 1.5 * S },
 ];
 
 /**
@@ -93,7 +98,7 @@ const DRILL_ALERT: Readonly<Partial<Record<string, { route: string; symptom: str
  * D-236 _(tune)_: the gap before a step's move plays again (D-280: 1 s, so the scan is back from a new address inside the
  * block's `done` line), how long an `alert` step waits for its alert at most, the dump's share of the souls, the heartbeat's floor.
  */
-export const TRAINING_TUNING = { replayGapRealMs: 1 * S, alertWaitRealMs: 10 * S, soulCapFraction: 0.1, heartbeatFloor: 20 } as const;
+export const TRAINING_TUNING = { replayGapRealMs: 1 * S, alertWaitRealMs: 10 * S, soulCapFraction: 0.1, heartbeatFloor: 20, typingGraceRealMs: 10 * S } as const;
 
 /** World state of a training run (D-236). Absent from the real game's worlds. */
 export interface TrainingState {
@@ -104,6 +109,24 @@ export interface TrainingState {
   pendingSince?: number; // the step before is over and the next (an `alert` step) waits for its move's alert
   lastActiveAt?: number; // the last tick the current step's move was running
   completeAt?: number; // "drill complete": advance() stops here
+  typing?: boolean; // D-322: the player is at the terminal now (its prompt focused or holding text), as the screen last said
+  typingAt?: number; // D-322: the last game ms the player was at the terminal
+}
+
+/** D-322: the screen says whether the player is at the terminal (prompt focused or not empty). Ignored outside the drill. */
+export function setTrainingTyping(world: World, on: boolean): void {
+  const t = world.training;
+  if (!t) return;
+  t.typing = on;
+  if (on) t.typingAt = world.clock.gameMs;
+}
+
+/** D-322: a terminal step waits while the player is at the terminal, and for a short grace after they leave it. */
+export function workingAtTerminal(world: World, step: TrainingScriptStep, ratio: number): boolean {
+  const t = world.training;
+  if (!t || !step.terminal) return false;
+  if (t.typing) return true;
+  return t.typingAt !== undefined && t.typingAt >= (t.startedAt ?? 0) && world.clock.gameMs - t.typingAt < TRAINING_TUNING.typingGraceRealMs * ratio;
 }
 
 export function initialTraining(): TrainingState {
@@ -204,7 +227,8 @@ export function stepTraining(world: World, library: RecordingLibrary): void {
   if (t.pendingSince !== undefined) return awaitAlert(world, library, ratio);
   maybePlay(world, library, step, t.startedAt!, ratio);
   if (t.doneAt === undefined) {
-    const late = now - t.startedAt! >= step.timeoutRealMs * ratio && !step.busy?.(world);
+    if (t.typing) t.typingAt = now;
+    const late = now - t.startedAt! >= step.timeoutRealMs * ratio && !step.busy?.(world) && !workingAtTerminal(world, step, ratio);
     const by = step.waitFor(world) ? 'action' : late ? 'timeout' : undefined;
     if (!by) return;
     t.doneAt = now;
