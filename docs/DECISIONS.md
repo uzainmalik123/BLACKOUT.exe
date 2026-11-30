@@ -1477,3 +1477,57 @@
   - A launcher killed with `taskkill /F` took its browser with it, and its profile was removed.
   - `--sweep` removed three leftover profiles from an interrupted run and left another session's live test browser alone.
   - `npm run health`: 1810 tests passed.
+
+### D-310: Firefox lag: measured first, then only how the screens are drawn changes (UI-01, UI-02; KI-310 to KI-314)
+- **Context:** (2026-11-30) The user found the game "laggy" in Firefox, Zen and Brave, worst on the title screen; Chrome and Chromium were fine. The screens are the teammate's: the look must not change (the same art, colours, glow and motion as a player sees them), only how it is drawn.
+- **Measured** (Playwright's headless Firefox 159 and headless Chromium against the dev server, 1440×900 at device scale 1 and 2; frame times are `requestAnimationFrame` deltas over 10 s; both browsers render in software here, with no GPU, so they stand for a Firefox without hardware acceleration; KI-312). The title ran at 9–12 fps at 1× and 4 fps at 2× in both; the menu at about 30 fps in Firefox only; the desk at about 30 fps in Firefox at 1× (Chromium 54). Then section by section, by timing each drawing step (and running with drawing steps off, one at a time):
+  - **Title, per frame at 1× in Firefox:** Death's portrait 25 ms (about 10,000 characters stamped one by one, 24 times a second); the curtains' strands 33 ms (about 5,000 glowing characters, added with `lighter`); the cloth's 28 px shadow blur 7.6 ms; the grain (`overlay`) 2.8 ms; scanlines and vignette 2 ms; the tagline's per-letter `shadowBlur` 1.4 ms. On top of that the stylesheet's three full-screen overlays over the canvas (vignette, drifting scanlines, edge tints) cost Firefox about 16 ms a frame to recomposite. The suspected `overlay` blend and tagline shadows were real but small; per-character drawing and full-screen layers were the big costs.
+  - **Menu:** the scene's own work is about 5 ms a frame; Firefox's compositing of the full-screen film-grain layer over two live canvases is what held it at 30 fps (without that layer it ran at 60).
+  - **Desk:** about 12 ms of script a frame (the office 8 ms, the battlefield 3 ms); the rest is Firefox laying out, painting and compositing the windows over two live canvases. No single part dominates (KI-311).
+- **Decision:** D-311 to D-315, each checked against the old drawing for the same pixels. The pixel ratio stays capped at 2: a cap of 1.5 took the title at 2× from 117 to 83 ms a frame but visibly softened Death's face (KI-310). Animation already stops in a hidden tab (browsers pause `requestAnimationFrame` there).
+- **Measured after** (same rig):
+
+  | Browser | Scale | Screen | Before median / p95 (fps) | After median / p95 (fps) |
+  |---|---|---|---|---|
+  | Firefox | 1× | Title (curtains opening) | 83.5 / 166.4 ms (9.4) | 50.2 / 67.3 ms (19.3) |
+  | Firefox | 1× | Title (open, choice shown) | 83.4 / 100.4 ms (11.8) | 49.2 / 50.2 ms (22.9) |
+  | Firefox | 1× | Menu | 33.1 / 67.3 ms (32.7) | 17.1 / 17.1 ms (59.9) |
+  | Firefox | 1× | Night shift (desk) | 33.2 / 50.3 ms (29) | 33.1 / 50.2 ms (31) |
+  | Firefox | 2× | Title (curtains opening) | 249.4 / 250.4 ms (4.1) | 133.6 / 166.7 ms (7.4) |
+  | Firefox | 2× | Title (open, choice shown) | 266.3 / 300 ms (3.8) | 117.5 / 133.6 ms (8) |
+  | Firefox | 2× | Menu | 33.2 / 83.4 ms (25.3) | 17.1 / 17.1 ms (59.4) |
+  | Firefox | 2× | Night shift (desk) | 33.2 / 66.3 ms (25.2) | 33.2 / 66.3 ms (25.4) |
+  | Chromium | 1× | Title (curtains opening) | 100.1 / 150 ms (9.5) | 50 / 83.4 ms (18.2) |
+  | Chromium | 1× | Title (open, choice shown) | 100 / 116.7 ms (9.6) | 33.4 / 50.1 ms (24.8) |
+  | Chromium | 1× | Menu | 16.7 / 16.8 ms (59.2) | 16.7 / 16.8 ms (59.3) |
+  | Chromium | 1× | Night shift (desk) | 16.7 / 33.3 ms (53.9) | 16.7 / 33.3 ms (53.8) |
+  | Chromium | 2× | Title (curtains opening) | 200 / 233.4 ms (5) | 133.3 / 183.3 ms (7.6) |
+  | Chromium | 2× | Title (open, choice shown) | 283.3 / 316.6 ms (3.5) | 116.7 / 133.4 ms (8.8) |
+  | Chromium | 2× | Menu | 16.7 / 16.8 ms (58.2) | 16.7 / 16.8 ms (58.4) |
+  | Chromium | 2× | Night shift (desk) | 33.3 / 66.7 ms (26.5) | 33.3 / 66.6 ms (29.9) |
+
+- **Look checked** (before and after screenshots of each screen side by side, both browsers, both scales, kept out of git; and each change drawn both ways from the same input and diffed): Death's portrait matches except where a row lands on a neighbouring row (her breathing, a pull), where it sits within half a device pixel of where it was; trimmed sprites differ by at most 8/255 in under 0.2% of colour channels after 6,000 overlapping draws; the canvas-painted overlays by at most 4/255 from the stylesheet's; the painted grain by at most 2/255.
+- **Consequences:** `npm run health` green; new pure helpers are tested (`screen1-title/drawing.test.ts`, `shared/atlas.test.ts`, `screen2-menu/grain.test.ts`). Firefox has no launcher in `scripts/test-browser.ts` (it drives Chromium over CDP), so these runs launched it through Playwright with sound and speech switched off by preference and closed it after each run (KI-312).
+
+### D-311: Death's portrait is copied a row at a time (UI-01, UI-02)
+- **Decision:** `DeathArt` (`screen1-title/death.ts`) stamps each row of her portrait once, on resize, onto a strip, at the sub-pixel phase the row has on screen; the few rows the sheen is passing over get their own small set of strips, stamped as it reaches them. Each frame copies a strip per row (about 110 copies) instead of stamping about 10,000 characters. Rows torn by a glitch, or only partly revealed while she assembles, are still stamped character by character; her eyes and the blood are drawn live as before. `screen1-title/strips.ts` holds the geometry (tested).
+- **Consequences:** her render went from 24 to 3 ms in Firefox (41 to 7 ms at 2×). A row moved by her breathing or by a pull lands on the nearest whole device pixel (at most half a pixel from before) rather than being resampled.
+
+### D-312: The title scene keeps what doesn't change between frames (UI-01, UI-02)
+- **Decision** (`screen1-title/scene.ts`):
+  1. **The cloth's shadow:** each curtain's shadowed band along its torn edge is blurred once onto its own canvas and copied each frame; it is blurred again only when the edge moves (while the curtains open or are pulled). Past the band the cloth covers the shadow, or the shadow has faded out.
+  2. **The tagline's glow:** each letter's glow is blurred once onto its own canvas; each frame draws the glow, then the letter as text, as the canvas's own shadow did.
+  3. **The full-screen passes:** the scanlines and both vignettes (the canvas's and the stylesheet's, D-314) are one layer made on resize, copied unscaled (they are all black laid over, so they stack the same in any order); the grain and the drifting scanlines fill from tiles made at device resolution instead of being resampled every frame. The grain's random jump lands on a whole device pixel.
+- **Consequences:** about 12 ms a frame less in Firefox at 1×, and more at 2× (the grain went from 26 to 11 ms there).
+
+### D-313: Glowing glyph sprites are drawn from their visible box (UI-01, UI-02)
+- **Decision:** `GlyphAtlas` (`shared/atlas.ts`) finds, once per glowing sprite, the box holding every pixel with any colour (stamped again on a small offscreen canvas and read back, so the sheet itself is never read), grows it by 3 px and draws from that box instead of the whole slot. Everything outside is fully transparent, and drawing transparent pixels changes nothing. Sprites without a glow are already tight and are drawn as before.
+- **Consequences:** the curtains' 5,000 glowing characters cover a third less area (the box is 55–66% of the slot); about 5 ms a frame in Firefox at 1×.
+
+### D-314: The title's three overlays are painted on its canvas (UI-01, UI-02)
+- **Decision:** the stylesheet's `.ts-overlay-vignette`, `.ts-overlay-scanlines` and `.ts-overlay-aberration` become painting in the scene (`screen1-title/overlays.ts`), with the same values: the vignette joins the scene's black layer (D-312; it was blended with `multiply`, which in black over an opaque picture is the same as laying it over); the scanlines are filled after the scene's own fade, drifting 20 px a second as before (still when motion is reduced), on whole device pixels; the edge tints (the CSS box shadows, blurred the same way) are a layer made on resize and copied last, in the four bands along the edges where they show. The three elements and their CSS are removed from `TitleScreen.tsx` and `TitleScreen.css`.
+- **Consequences:** about 16 ms a frame less in Firefox, which recomposited the three full-screen elements every frame the canvas changed. The overlays stay under the choice and the gate's text, as before.
+
+### D-315: The menu's film grain is painted on its effects canvas (UI-02)
+- **Decision:** `.ms-grain` (a full-screen element with the SVG noise tile at 0.06 opacity, jumping between five offsets every tenth of a second) becomes painting on the menu's transparent effects canvas (`screen2-menu/grain.ts`): the same SVG drawn once at device resolution, the same opacity and offsets, still when motion is reduced. That canvas, which carries the logo and her eyes, is now cleared and redrawn whole each frame (it used to wipe only the small areas it had drawn). The element and its CSS are removed.
+- **Consequences:** the menu runs at 60 fps in Firefox at 1× and 2× (was 25–33).
