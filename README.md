@@ -21,7 +21,7 @@
 ![Docker](https://img.shields.io/badge/Docker-2496ED?style=flat-square&logo=docker&logoColor=white)
 ![Fly.io](https://img.shields.io/badge/Fly.io-8B5CF6?style=flat-square&logo=flydotio&logoColor=white)
 ![Juice Shop](https://img.shields.io/badge/Target-OWASP_Juice_Shop-000000?style=flat-square&logo=owasp&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-1%2C421_passing-22C55E?style=flat-square&logo=vitest&logoColor=white)
+![Tests](https://img.shields.io/badge/tests-1%2C810_passing-22C55E?style=flat-square&logo=vitest&logoColor=white)
 
 </div>
 
@@ -106,7 +106,7 @@ The game ends in one of three ways. Death wins if every soul is taken. The playe
 
 Every command and every line of output above was produced by the game's shell during a seeded session (seed 42, Medium difficulty, four minutes in). Only the annotations and Death's taunt were added. The final query exposes `326|reaper@example.org|admin`, an administrator account nobody created.
 
-The shell implements 31 commands, among them `grep`, `awk`, `sort`, `uniq`, `tail`, `sqlite3`, `iptables`, `systemctl`, `tar`, `sha256sum`, `whois`, `nmap` and `curl`, with support for pipes, redirection, a virtual file system and an `/evidence` directory. Each command corresponds to a real defensive action and consumes game time.
+The shell implements 32 commands, among them `grep`, `awk`, `sort`, `uniq`, `tail`, `sqlite3`, `iptables`, `systemctl`, `tar`, `sha256sum`, `whois`, `nmap` and `curl`, with support for pipes, redirection, a virtual file system and an `/evidence` directory. Each command corresponds to a real defensive action and consumes game time.
 
 | Phase | Available actions | Trade-off |
 |---|---|---|
@@ -127,7 +127,7 @@ Kiro explains log lines, offers hints when the player stalls, drafts short comma
 Its role is deliberately constrained:
 
 - Kiro runs as a custom agent, `kiro-game`, through `kiro-cli` over ACP, and sees the game only through nine read-only MCP tools. Every built-in capability is denied, so a write is impossible rather than merely refused.
-- Drafted scripts are filtered against the shell's 31 commands. Constructs such as `sudo`, `curl | bash`, loops and `&&` are removed before the player sees them.
+- Drafted scripts are filtered against the shell's 32 commands. Constructs such as `sudo`, `curl | bash`, loops and `&&` are removed before the player sees them.
 - The debrief must reproduce every fact and grade from the report verbatim; otherwise the written template is used instead.
 - Usage is capped at 60 calls per run and 400 per day.
 - If Kiro is offline or slow, the game falls back to written guidance and never waits.
@@ -174,7 +174,7 @@ The system has three parts: a recording pipeline that executes real attacks once
 │  recordings/   recorded attack traffic, baseline database      │
 │  rules/        attacks, minions and defensive actions as data  │
 │  engine/       AI Director, replay, souls, heartbeat, report   │
-│  shell/        in-game terminal: 31 commands, virtual files    │
+│  shell/        in-game terminal: 32 commands, virtual files    │
 │  content/      briefings, code patches, taunts, fallbacks      │
 │  frontend/     game screens (React)                            │
 │  kiro/         Kiro client, game snapshot, output guardrails   │
@@ -191,18 +191,19 @@ Within the client, player actions reach the engine through `engine.act()`, and t
 
 ### Implementation status
 
-The game's logic is complete and tested; the screens are being built on top of it.
+The game is playable end to end, from the title screen to the post-incident report, and runs live on Fly.io.
 
 | Component | Location | Progress | Status |
 |---|---|---|---|
 | Rules engine | `game/src/engine/` | `■■■■■■■■■■` | Complete |
-| Terminal | `game/src/shell/` | `■■■■■■■■■■` | Complete |
-| Kiro integration | `game/server/`, `game/src/kiro/` | `■■■■■■■■■■` | Complete |
-| Hosting | `Dockerfile`, `fly.toml` | `■■■■■■■■■□` | Live; the server's Kiro sign-in is pending |
-| Attack recordings | `recording/`, `game/src/recordings/` | `■■■■■■■■□□` | Most moves recorded |
-| Screens | `game/src/frontend/` | `■■■□□□□□□□` | Title complete and menu in progress; briefing, dashboard and report to follow |
+| Terminal | `game/src/shell/` | `■■■■■■■■■■` | Complete: 32 commands |
+| Kiro integration | `game/server/`, `game/src/kiro/` | `■■■■■■■■■■` | Complete, signed in on the live server |
+| Screens | `game/src/frontend/` | `■■■■■■■■■■` | Complete: title, menu, briefing film and rooms, night-shift prologue, training drill, play screen, endings and report |
+| Sound | `game/src/frontend/`, `game/public/audio/` | `■■■■■■■■■■` | Complete: music, rain, heartbeat, effects and voices |
+| Hosting | `Dockerfile`, `fly.toml` | `■■■■■■■■■■` | Live at blackout-exe.fly.dev, deployed from `main` |
+| Attack recordings | `recording/`, `game/src/recordings/` | `■■■■■■■■□□` | All 10 essential attacks recorded, with quiet variants for several; the 7 optional ones are not |
 
-The suite of 1,421 tests passes under `npm run health`, which runs type checking, linting and tests. It includes fast-check property suites and headless playthrough simulations that confirm the game teaches the intended lessons: a player who does nothing loses every soul, and a player who only takes the site offline flatlines the heartbeat.
+The suite of 1,810 tests passes under `npm run health`, which runs type checking, linting and tests. It includes fast-check property suites and headless playthrough simulations that confirm the game teaches the intended lessons: a player who does nothing loses every soul, and a player who only takes the site offline flatlines the heartbeat.
 
 ---
 
@@ -242,7 +243,7 @@ BLACKOUT.exe/
 │   ├── src/
 │   │   ├── engine/            # Headless rules engine: AI Director, replay, scoring, assessment
 │   │   ├── rules/             # Game rules as typed data: attacks, minions, defensive actions
-│   │   ├── shell/             # In-game terminal: 31 commands, parser, virtual file system
+│   │   ├── shell/             # In-game terminal: 32 commands, parser, virtual file system
 │   │   ├── kiro/              # Kiro client, game-state snapshot, output guardrails
 │   │   ├── content/           # Briefing files, code patches, taunts, offline fallbacks
 │   │   ├── recordings/        # Recorded attack traffic (JSON) and baseline Juice Shop database
