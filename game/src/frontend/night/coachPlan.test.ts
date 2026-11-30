@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { TRAINING_STEPS, type TutorialPanel } from '../../content/kiro-fallback';
 import { Engine } from '../../engine/engine';
-import { COACH_PLAN, anchorTarget, calloutAt, drillAddresses, marksFor, suspectIp, suspectLine, type Anchor, type LineKind } from './coach';
+import { COACH_PLAN, anchorTarget, calloutAt, drillAddresses, marksFor, suspectIp, suspectLine, type Anchor, type LineKind } from './coachPlan';
 import { TOOL_BY_ID, type ToolId } from './windows';
 
 const baseline = () => new Uint8Array(readFileSync(new URL('../../recordings/juiceshop.sqlite', import.meta.url)));
