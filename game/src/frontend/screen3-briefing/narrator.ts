@@ -1,9 +1,14 @@
 // Kiro's voice (D-185, D-186): the briefing video's lines said aloud with the browser's own speech synthesis. No
 // audio files and no music. `pickVoice` and `wordStart` are pure and tested; `Narrator` wraps `speechSynthesis`
 // so that a line can be said, followed word by word, and cut off without its late events reaching the video. It
-// registers with the shared audio (D-220): the master mute silences it, and closing the page cuts it off.
+// registers with the shared audio (D-220): the master mute silences it, and closing the page cuts it off. The browser
+// has one speech queue for every voice, so one voice speaks at a time (D-307): a new line, from any narrator, cancels
+// a line another narrator is about to start.
 
 import { registerSound } from '../shared/audio';
+
+/** The narrator that spoke last: a new line from another one cuts off its line, even one still waiting to start. */
+const voice: { speaker: Narrator | null } = { speaker: null };
 
 /** The parts of a voice we choose by. */
 export interface VoiceInfo {
@@ -76,6 +81,8 @@ export class Narrator {
   rate = 1;
   private muted = false;
   private readonly unregister: () => void;
+  /** Looks the voice up again when the browser's list arrives; removed when the narrator goes. */
+  private readonly load: () => void;
 
   /**
    * Browsers only let a page speak after a click or a key. Call this inside the gesture that opens the video
@@ -110,12 +117,12 @@ export class Narrator {
     this.pick = opts.pick ?? pickVoice;
     if (opts.pitch !== undefined) this.pitch = opts.pitch;
     if (opts.rate !== undefined) this.rate = opts.rate;
-    const load = () => {
+    this.load = () => {
       this.voice = this.pick(this.synth.getVoices());
     };
-    load();
+    this.load();
     // the list often arrives a moment later
-    this.synth.addEventListener?.('voiceschanged', load);
+    this.synth.addEventListener?.('voiceschanged', this.load);
     this.unregister = registerSound({
       stop: () => this.stop(),
       setMuted: (m) => {
@@ -125,14 +132,18 @@ export class Narrator {
     });
   }
 
-  /** Stop, and leave the shared audio for good (the video has closed). */
+  /** Stop, and leave the shared audio and the browser's speech for good (the video has closed, the night is over). */
   dispose(): void {
     this.stop();
+    if (voice.speaker === this) voice.speaker = null;
+    this.synth.removeEventListener?.('voiceschanged', this.load);
     this.unregister();
   }
 
-  /** Say a line, cutting off whatever he was saying. */
+  /** Say a line, cutting off whatever he was saying, and whatever another narrator was about to say. */
   say(text: string, opts: SayOptions = {}): void {
+    if (voice.speaker && voice.speaker !== this) voice.speaker.stop();
+    voice.speaker = this;
     this.stop();
     const token = this.token;
     if (!text.trim() || this.muted) return;

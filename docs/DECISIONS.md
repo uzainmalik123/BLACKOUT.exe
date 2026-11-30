@@ -1429,3 +1429,51 @@
 - **Context:** (2026-11-30) After PR #121, `game/src/frontend/night/` held both `Coach.tsx` and `coach.ts`. Windows' file system ignores letter case, so `Play.tsx`'s `import { Coach } from './Coach'` resolved to `coach.ts`, which has no `Coach`. On Windows, `npm run health` failed at the typecheck (TS2305, TS1261) and `vite build` failed (`MISSING_EXPORT`). CI runs on Linux, which resolves `Coach.tsx`, so it stayed green (KI-305).
 - **Decision:** the coach's pure logic is now `coachPlan.ts`, with its test `coachPlan.test.ts`. `Coach.tsx` keeps its name, and no code changed beyond the two imports. From now on, no folder of the game's code (`src`, `server`, `scripts`) may hold two code files (`.ts`, `.tsx`, `.js`, `.json` and their kin) or folders whose names match apart from letter case once the extension is dropped. Files that are always imported with their extension are left out, so the stylesheets beside their components (`dock.css`, `play.css`, `report.css`) stay as they are.
 - **Consequences:** UI-12's status row names the new files. CI's Linux runner cannot see such a clash by itself, so `game/src/file-names.test.ts` checks the rule on every `npm run health`. It found nothing else in today's code, and it fails when the old `coach.ts` is put back.
+
+### D-307: Test browsers cannot speak and never outlive their check; the game falls silent in a background tab and on Exit (UI-08; amends D-220; fixes KI-306)
+- **Context:** (2026-11-30) The user heard voices again while not playing, the symptom of KI-197. Measured with Windows' per-process audio meters, the sound came from a headless Edge that another Claude Code session was driving through Playwright with `--mute-audio`. Its main process played speech (peak 0.45, in 46 of 300 samples over a minute), while its audio service, which carries the music and effects, stayed at 0. Reproduced on its own: a headless Chrome or Edge launched with `--mute-audio` speaks aloud after one click (peak about 0.07 at 10% volume). On Windows, `speechSynthesis` goes through the system's speech engine from the browser's main process, which `--mute-audio` does not reach, so D-220's fix (mute the test browser) never covered the voices. With `--disable-speech-api`, the page has no speech and the same test is silent. The game's own clean-up had four smaller gaps:
+  - A background tab played on: the music, the rain, the heartbeat, and lines started by the night's timers.
+  - Exit left the music playing when the browser refused to close the tab.
+  - Each voice left a `voiceschanged` listener on the browser's speech engine.
+  - Two voices starting within 60 ms queued both lines.
+- **Decision:**
+  1. **Every browser that a check, capture or recording drives is launched by `game/scripts/test-browser.ts`** (AGENTS.md says so). It runs headless, with `--mute-audio --disable-speech-api` and a throwaway profile. Its whole process tree is killed and its profile removed when the script ends, fails, is interrupted or is killed: a detached watchdog checks every second that the launcher is still alive. Each launch first ends test browsers whose launcher is gone; `--sweep` does only that. Playwright connects to it with `connectOverCDP`.
+  2. **A hidden page is silent** (`shared/audio.ts`): when the tab goes to the background, every sound is muted and queued speech is cancelled. Back in front, each sound follows the master mute again. The player's master mute is untouched and is not shown as changed.
+  3. **Exit** stops all sound before asking the browser to close the tab.
+  4. **One voice at a time, across Kiro and Death:** a new line cancels the other voice's line that is waiting to start, and a voice removes its listener when it is disposed.
+- **Not changed:** what is said, when, or how it sounds (Kiro's lines, Death's voice and its effects), the music, the night's sounds, and gameplay.
+- **Consequences:** UI-08's row says it; KI-306. Tests: `audio.test.ts`, `narrator.test.ts`, `scripts/test-browser.test.ts`. AGENTS.md makes the launcher the only way to start a browser. On Windows, Node already ends a child it did not detach when Node itself dies (a job object), so the browser goes with its launcher; there the watchdog also removes the profile.
+- **Checked** (2026-11-30, Windows 11, Chrome, browsers started by the launcher against a dev server on port 5199):
+  - **The game, through a page probe** that records the game's speech calls and taps every audio context before the browser's mute: 28 of 28 checks passed.
+    - The title's music falls silent in a background tab and comes back.
+    - Exit leaves the tab silent with the music's context closed.
+    - A reloaded page is silent until a key.
+    - The film's line is cut off when the tab goes to the background, no line starts while it is hidden, and the next line is said when it is back.
+    - M cuts the line and the music.
+    - `pagehide` cancels speech and closes every context.
+    - The night holds one listener per voice, falls silent in the background and is heard again in front.
+    - Leaving it for the menu frees both voices and closes its context, leaving only the music.
+    - There were no page errors.
+  - **Windows' own audio meters:** the same game, with the launcher's browser (no probe), was heard at peak 0 from that browser through the film and the night, while the page played at 0.30.
+  - **Processes:**
+    - `close()` and three launches in a row leave no browser or profile.
+    - A launcher killed outright takes its browser with it, and the watchdog removes the profile.
+    - `--sweep` ended a hand-made orphan and its tree and left the user's own Chrome running.
+    - No test browser or profile was left after the checks.
+
+### D-308: The launcher also removes the profiles a killed run leaves behind; scratch scripts never launch a browser themselves (amends D-307; fixes KI-307)
+- **Context:** (2026-11-30) The user got Edge's "We couldn't create the data directory … `../tmp-profile`" dialog. It came from a throwaway probe in another Claude Code session's scratch folder, not from the repo. The probe called Playwright's `launchPersistentContext('../tmp-profile')`. Playwright 1.49 creates that folder relative to Node's working folder, but passes `--user-data-dir=../tmp-profile` to Edge unchanged. On Windows, Edge resolves it from its own install folder (`Program Files (x86)\Microsoft\Edge`), where it may not write, so it showed the dialog and hung. Verifying D-307's launcher afterwards found one gap. When a launcher's Node was ended from outside, its watchdog could go with it; the browser ended too, but its profile folder stayed in `%TEMP%`, and `--sweep` only looked for browsers.
+- **Decision:**
+  1. `sweep()` in `game/scripts/test-browser.ts` (run by every launch, by `sweepOrphans()` and by `--sweep`) first ends orphaned browsers as before. Then it removes profile folders that `orphanedProfiles()` picks. That is only the launcher's own `blackout-test-browser-<pid>-<suffix>` folders whose launcher PID is gone and that no running process names. A personal profile, Playwright's, or another session's live test profile never qualifies.
+  2. No script drives a browser it launched itself, scratch scripts included. Profiles are always absolute `mkdtemp` folders under `os.tmpdir()`, one per browser, made by the launcher.
+- **Not changed:** the game, its sound and the launcher's silence (`--mute-audio --disable-speech-api`).
+- **Consequences:** KI-307. `scripts/test-browser.test.ts` gains three cases for `orphanedProfiles`.
+- **Checked** (2026-11-30, Windows 11, Edge through the launcher, dev server on 5173):
+  - Three concurrent launches each reached DevTools with no dialog, each on its own absolute temp profile.
+  - Every page lacked `speechSynthesis`.
+  - Windows' per-process meters showed no audio session from any test browser while each page played a tone and the title music for 6 s.
+  - Every process exited and every profile was removed on `close()`.
+  - Three sequential launch and close cycles took about 3 s each and left nothing behind.
+  - A launcher killed with `taskkill /F` took its browser with it, and its profile was removed.
+  - `--sweep` removed three leftover profiles from an interrupted run and left another session's live test browser alone.
+  - `npm run health`: 1810 tests passed.
