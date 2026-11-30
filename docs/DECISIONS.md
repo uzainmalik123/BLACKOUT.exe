@@ -1424,3 +1424,8 @@
 - **Context:** (2026-11-29) D-292 opened Medium's Logs window on the raw log with Visitors one tab away, and D-291 gave Medium the gate's plain words on hover (before, only Easy named the gate under attack, D-235). The user decided Easy and Medium are both for newcomers: "nice and not overwhelming", Insanity for experts.
 - **Decision:** Medium's Logs window opens on **Visitors** like Easy (`DIAL.medium.visitors: 'first'`); the raw log stays one tab away. Medium keeps the gate's words on hover (D-291 as built); the user confirmed it. Medium still differs from Easy by showing shoppers' lines and having no pause on the first alert (D-293, D-295). Insanity unchanged: raw only.
 - **Consequences:** UI-11's row says it; `dial.test.ts` pins it.
+
+### D-306: No two files in one folder share a name apart from letter case; `coach.ts` becomes `coachPlan.ts` (UI-12; amends D-274's file name)
+- **Context:** (2026-11-30) After PR #121, `game/src/frontend/night/` held both `Coach.tsx` and `coach.ts`. Windows' file system ignores letter case, so `Play.tsx`'s `import { Coach } from './Coach'` resolved to `coach.ts`, which has no `Coach`. On Windows, `npm run health` failed at the typecheck (TS2305, TS1261) and `vite build` failed (`MISSING_EXPORT`). CI runs on Linux, which resolves `Coach.tsx`, so it stayed green (KI-305).
+- **Decision:** the coach's pure logic is now `coachPlan.ts`, with its test `coachPlan.test.ts`. `Coach.tsx` keeps its name, and no code changed beyond the two imports. From now on, two source files in one folder must not have the same name apart from letter case once the extension is dropped.
+- **Consequences:** UI-12's status row names the new files. Nothing checks the rule yet: CI's Linux runner cannot see such a clash (KI-305).

@@ -2,11 +2,11 @@
 // amber outline, and a callout beside it with the step's words. For the flag, block, password and search steps it first
 // pins and outlines the suspicious request in the log and says why it looks wrong, then points at the tool that stops
 // it. The dim never takes the pointer, and the coach never acts: the player does. While a callout waits for Next, the
-// drill's clock waits (the director's hold). What it says and where is pure logic in coach.ts.
+// drill's clock waits (the director's hold). What it says and where is pure logic in coachPlan.ts.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { TrainingView } from '../../engine/training';
-import { anchorTarget, calloutAt, marksFor, openWords, suspectIp, suspectLine, type Rect } from './coach';
+import { anchorTarget, calloutAt, marksFor, openWords, suspectIp, suspectLine, type Rect } from './coachPlan';
 import type { Run } from './run';
 import type { ToolId } from './windows';
 
